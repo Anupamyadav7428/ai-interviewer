@@ -25,32 +25,17 @@ LIVE_SYSTEM_INSTRUCTION = (
 
 
 async def create_ephemeral_live_token() -> str:
-    """Provision a short-lived token constrained to the exact browser Live setup."""
+    """Create a short-lived token; Live setup is supplied by the browser."""
     now = datetime.now(timezone.utc)
+    # The v1beta REST request accepts AuthToken fields under authToken.
+    # Keep Live connection settings in the browser's setup message; do not send
+    # liveConnectConstraints here because the v1beta AuthToken schema rejects it.
     payload = {
         "authToken": {
             "uses": 1,
             "expireTime": (now + timedelta(minutes=30)).isoformat().replace("+00:00", "Z"),
             "newSessionExpireTime": (now + timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
-        },
-        "liveConnectConstraints": {
-            "model": f"models/{settings.GEMINI_LIVE_MODEL}",
-            "config": {
-                "responseModalities": ["AUDIO"],
-                "speechConfig": {
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": {"voiceName": "Puck"}
-                    }
-                },
-                "inputAudioTranscription": {},
-                "outputAudioTranscription": {},
-                "contextWindowCompression": {"slidingWindow": {}},
-                "sessionResumption": {},
-                "systemInstruction": {
-                    "parts": [{"text": LIVE_SYSTEM_INSTRUCTION}]
-                },
-            },
-        },
+        }
     }
 
     async with httpx.AsyncClient(timeout=20.0) as client:

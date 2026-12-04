@@ -29,7 +29,6 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [cameraOn, setCameraOn] = useState(false);
-  const [micOn, setMicOn] = useState(false);
   const [listening, setListening] = useState(false);
   const [muted, setMuted] = useState(false);
   const [cameraError, setCameraError] = useState('');
@@ -137,7 +136,7 @@ function App() {
     recognition.onerror = () => { setListening(false); };
     recognition.onend = () => setListening(false);
     recognitionRef.current = recognition;
-    try { recognition.start(); setListening(true); setMicOn(true); }
+    try { recognition.start(); setListening(true); }
     catch { setError('Could not start the microphone. Check browser permissions.'); }
   };
 
@@ -256,7 +255,6 @@ function App() {
             {cameraError && <p className="error-text">{cameraError}</p>}
             <div className="media-controls">
               <button className={cameraOn ? 'control-btn active' : 'control-btn'} onClick={cameraOn ? stopCamera : enableCamera} aria-label="Toggle camera">{cameraOn ? <Camera size={17} /> : <CameraOff size={17} />}</button>
-              <button className={micOn ? 'control-btn active' : 'control-btn'} onClick={() => { setMicOn(!micOn); if (micOn) stopListening(); }} aria-label="Toggle microphone"><Mic size={17} /></button>
               <span className="control-caption">Your camera preview is visible only in this browser.</span>
             </div>
           </div>
@@ -275,7 +273,7 @@ function App() {
               <div className="answer-label"><span className="section-label">YOUR ANSWER</span><span>{answer.trim().split(/\s+/).filter(Boolean).length} words</span></div>
               <textarea value={answer} onChange={e => setAnswer(e.target.value)} placeholder="Your spoken answer will appear here. You can also type..." rows={4} />
               <div className="answer-actions">
-                <button className={listening ? 'record-btn recording' : 'record-btn'} onClick={toggleListening} disabled={busy || !micOn && listening}>
+                <button className={listening ? 'record-btn recording' : 'record-btn'} onClick={toggleListening} disabled={busy}>
                   {listening ? <><span className="record-dot" /> Stop recording</> : <><Mic size={16} /> Answer with voice</>}
                 </button>
                 <button className="submit-btn" onClick={submitAnswer} disabled={!answer.trim() || busy}>{busy ? <LoaderCircle className="spin" size={16} /> : <>Send answer <ChevronRight size={16} /></>}</button>

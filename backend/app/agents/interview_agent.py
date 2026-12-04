@@ -104,21 +104,8 @@ async def evaluate_candidate_answer(
 
 
 def get_interview_chain_graphs() -> dict[str, str]:
-    """Expose the real LangChain runnable graph for the answer-evaluation chain."""
-    interview_flow = """flowchart TD
-    A[Resume PDF] --> B[Extract resume text]
-    B --> C[Analyze candidate profile]
-    C --> D[Generate HR and technical questions]
-    D --> E[Start interview session]
-    E --> F[Ask one question]
-    F --> G[Record candidate voice answer]
-    G --> H{More questions?}
-    H -- Yes --> F
-    H -- No --> I[Evaluate all answers]
-    I --> J[Generate final candidate report]
-    """
+    """Return ASCII visualizations generated from the actual LangChain runnable graphs."""
     return {
-        "interview_flow": interview_flow,
         **get_question_generation_chain_graphs(),
-        "answer_evaluation": answer_evaluation_chain.get_graph().draw_mermaid(),
+        "answer_evaluation": answer_evaluation_chain.get_graph().draw_ascii(),
     }

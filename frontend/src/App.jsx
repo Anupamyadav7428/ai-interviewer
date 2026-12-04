@@ -141,7 +141,6 @@ function App() {
       setPhase('interview');
       setStageMessage('Creating secure Gemini Live credentials...');
 
-      const tokenData = await api('/api/v1/live/token', { method: 'POST' });
       setStageMessage('Requesting camera and microphone access...');
       let media;
       try {
@@ -157,6 +156,7 @@ function App() {
           video: false,
         });
       }
+      const tokenData = await api('/api/v1/live/token', { method: 'POST' });
       streamRef.current = media;
       setCameraOn(media.getVideoTracks().some(track => track.readyState === 'live'));
       await new Promise(resolve => requestAnimationFrame(resolve));
@@ -258,7 +258,7 @@ function App() {
           <span>vox<span className="brand-accent">hire</span></span>
         </a>
         <div className="topbar-right">
-          <span className="secure-pill"><ShieldCheck size={14} /> Private session</span>
+          <span className="secure-pill"><ShieldCheck size={14} /> Live session</span>
           <span className="avatar-small">VH</span>
         </div>
       </header>

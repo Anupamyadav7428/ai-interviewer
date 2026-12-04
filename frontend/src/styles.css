@@ -14,3 +14,8 @@
   font-size: 13px;
   line-height: 1.5;
 }
+
+/* Voice-only answer state */
+.voice-answer-status{display:flex;align-items:center;gap:10px;min-height:74px;padding:18px 16px;margin-top:10px;border:1px solid rgba(126,222,194,.18);border-radius:13px;background:rgba(126,222,194,.045);color:#b9c4d2;font-size:12px}
+.voice-ready-dot{width:8px;height:8px;border-radius:50%;background:#7cdebd;box-shadow:0 0 12px rgba(124,222,189,.55)}
+.record-dot.active{width:9px;height:9px;animation:blink 1s infinite}

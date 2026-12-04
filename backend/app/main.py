@@ -10,18 +10,23 @@ from app.agents.candidate_profile_analyzer import (
     analyze_candidate_profile,
     get_interview_strategy,
 )
+from app.agents.interview_agent import get_interview_chain_graphs
 from app.agents.question_generator import generate_interview_questions
 from app.ai.llm import generate_response
 from app.core.config import settings
+from app.services.interview_sessions import (
+    answer_interview_question,
+    start_interview_session,
+)
 
 
 logger = logging.getLogger(__name__)
-MAX_RESUME_SIZE_BYTES = 10 * 1024 * 1024
+MAX_RESUME_SIZE_BYTES = settings.MAX_RESUME_SIZE_MB * 1024 * 1024
 
 app = FastAPI(
     title=settings.APP_NAME,
     description="AI-powered resume-based interview platform",
-    version="1.0.0",
+    version="1.1.0",
 )
 
 app.add_middleware(
@@ -34,11 +39,19 @@ app.add_middleware(
 
 
 class ChatRequest(BaseModel):
-    prompt: str = Field(min_length=1, max_length=12000)
+    prompt: str = Field(min_length=1, max_length=settings.CHAT_MAX_CHARS)
 
 
 class GenerateInterviewRequest(BaseModel):
     candidate_profile: CandidateProfile
+
+
+class StartInterviewRequest(BaseModel):
+    candidate_profile: CandidateProfile
+
+
+class SubmitAnswerRequest(BaseModel):
+    answer: str = Field(min_length=1, max_length=12000)
 
 
 @app.get("/")
@@ -60,7 +73,10 @@ async def analyze_resume(file: UploadFile = File(...)):
 
     pdf_bytes = await file.read(MAX_RESUME_SIZE_BYTES + 1)
     if len(pdf_bytes) > MAX_RESUME_SIZE_BYTES:
-        raise HTTPException(status_code=413, detail="Resume file must be 10 MB or smaller.")
+        raise HTTPException(
+            status_code=413,
+            detail=f"Resume file must be {settings.MAX_RESUME_SIZE_MB} MB or smaller.",
+        )
     if not pdf_bytes:
         raise HTTPException(status_code=400, detail="The uploaded file is empty.")
 
@@ -79,11 +95,10 @@ async def analyze_resume(file: UploadFile = File(...)):
 
     try:
         profile = await analyze_candidate_profile(resume_text)
-        strategy = get_interview_strategy(profile)
         return {
             "success": True,
             "candidate_profile": profile.model_dump(mode="json"),
-            "interview_strategy": strategy,
+            "interview_strategy": get_interview_strategy(profile),
         }
     except Exception:
         logger.exception("Candidate profile analysis failed")
@@ -95,22 +110,61 @@ async def analyze_resume(file: UploadFile = File(...)):
 
 @app.post("/api/v1/interviews/generate")
 async def generate_interview(request: GenerateInterviewRequest):
-    """Generate the 3 HR and 15 technical questions for an analyzed profile."""
+    """Generate the planned HR and technical questions without starting a session."""
     try:
         question_set = await generate_interview_questions(request.candidate_profile)
-        strategy = get_interview_strategy(request.candidate_profile)
         return {
             "success": True,
             "candidate_profile": request.candidate_profile.model_dump(mode="json"),
-            "interview_strategy": strategy,
+            "interview_strategy": get_interview_strategy(request.candidate_profile),
             "interview": question_set.as_response(),
         }
     except Exception:
         logger.exception("Interview question generation failed")
         raise HTTPException(
             status_code=503,
-            detail="Interview question generation failed. Check that Ollama is running and the configured model supports structured output.",
+            detail="Interview question generation failed. Check that Ollama is running and the configured model is available.",
         )
+
+
+@app.post("/api/v1/interviews/start")
+async def start_interview(request: StartInterviewRequest):
+    """Create an interview session and return its first question."""
+    try:
+        return await start_interview_session(request.candidate_profile)
+    except Exception:
+        logger.exception("Could not start interview session")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not start the interview. Check that Ollama is running and try again.",
+        )
+
+
+@app.post("/api/v1/interviews/{session_id}/answer")
+async def submit_interview_answer(session_id: str, request: SubmitAnswerRequest):
+    """Evaluate the current answer, optionally ask one follow-up, then advance."""
+    try:
+        result = await answer_interview_question(session_id, request.answer.strip())
+        return result
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Interview session not found or expired.")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        logger.exception("Could not process interview answer")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not evaluate this answer. Check that Ollama is running and retry.",
+        )
+
+
+@app.get("/api/v1/interviews/chain/graph")
+async def interview_chain_graph():
+    """Return Mermaid diagrams for the LangChain interview pipelines."""
+    return {
+        "format": "mermaid",
+        "graphs": get_interview_chain_graphs(),
+    }
 
 
 @app.post("/api/v1/ai/chat")

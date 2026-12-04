@@ -6,9 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app.agents.candidate_profile_analyzer import (
+    CandidateProfile,
     analyze_candidate_profile,
     get_interview_strategy,
 )
+from app.agents.question_generator import generate_interview_questions
 from app.ai.llm import generate_response
 from app.core.config import settings
 
@@ -33,6 +35,10 @@ app.add_middleware(
 
 class ChatRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
+
+
+class GenerateInterviewRequest(BaseModel):
+    candidate_profile: CandidateProfile
 
 
 @app.get("/")
@@ -60,7 +66,7 @@ async def analyze_resume(file: UploadFile = File(...)):
 
     try:
         with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf:
-            resume_text = "\n".join(page.get_text() for page in pdf)
+            resume_text = "\\n".join(page.get_text() for page in pdf)
     except Exception:
         logger.exception("Could not read uploaded resume PDF")
         raise HTTPException(status_code=422, detail="The uploaded PDF could not be read.")
@@ -84,6 +90,26 @@ async def analyze_resume(file: UploadFile = File(...)):
         raise HTTPException(
             status_code=503,
             detail="Resume analysis failed. Check that Ollama is running and the configured model is available.",
+        )
+
+
+@app.post("/api/v1/interviews/generate")
+async def generate_interview(request: GenerateInterviewRequest):
+    """Generate the 3 HR and 15 technical questions for an analyzed profile."""
+    try:
+        question_set = await generate_interview_questions(request.candidate_profile)
+        strategy = get_interview_strategy(request.candidate_profile)
+        return {
+            "success": True,
+            "candidate_profile": request.candidate_profile.model_dump(mode="json"),
+            "interview_strategy": strategy,
+            "interview": question_set.as_response(),
+        }
+    except Exception:
+        logger.exception("Interview question generation failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Interview question generation failed. Check that Ollama is running and the configured model supports structured output.",
         )
 
 

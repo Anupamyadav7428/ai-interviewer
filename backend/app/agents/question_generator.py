@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from typing import Literal
 
+from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field, model_validator
 
@@ -108,6 +109,10 @@ class FollowUpDecision(BaseModel):
         return self
 
 
+_question_parser = PydanticOutputParser(pydantic_object=InterviewQuestionSet)
+_follow_up_parser = PydanticOutputParser(pydantic_object=FollowUpDecision)
+
+
 _question_prompt = ChatPromptTemplate.from_messages(
     [
         (
@@ -137,14 +142,16 @@ Technical question rules:
 - For each technical question, include a topic, resume_evidence, difficulty,
   evaluation_criteria, and expected_answer_points.
 - Do not include answers in the question text.
-Return exactly the requested counts; do not add or remove questions.""",
+Return exactly the requested counts; do not add or remove questions.
+
+{format_instructions}""",
         ),
         (
             "human",
             "Candidate profile (JSON):\n{profile_json}\n\nInterview strategy (JSON):\n{strategy_json}\n\nGenerate the complete interview question set.",
         ),
     ]
-)
+).partial(format_instructions=_question_parser.get_format_instructions())
 
 _follow_up_prompt = ChatPromptTemplate.from_messages(
     [
@@ -159,23 +166,16 @@ Do not repeat the original question or any previously asked question.
 Keep the follow-up relevant to the candidate's profile and current topic.
 Difficulty must remain easy or medium. Ask only one short, conversational
 question. If the answer is already sufficient, return should_ask=false and
-question=null. Never introduce technologies not supported by the profile.""",
+question=null. Never introduce technologies not supported by the profile.
+
+{format_instructions}""",
         ),
         (
             "human",
             "Candidate profile (JSON):\n{profile_json}\n\nCurrent interview question:\n{current_question}\n\nCandidate answer:\n{candidate_answer}\n\nPreviously asked questions:\n{previous_questions}\n\nDecide whether one follow-up is useful.",
         ),
     ]
-)
-
-_structured_question_llm = llm.with_structured_output(
-    InterviewQuestionSet,
-    method="json_mode",
-)
-_structured_follow_up_llm = llm.with_structured_output(
-    FollowUpDecision,
-    method="json_mode",
-)
+).partial(format_instructions=_follow_up_parser.get_format_instructions())
 
 
 async def generate_interview_questions(
@@ -183,7 +183,7 @@ async def generate_interview_questions(
 ) -> InterviewQuestionSet:
     """Generate exactly 3 HR and 15 resume-aware technical questions."""
     strategy = get_interview_strategy(profile)
-    chain = _question_prompt | _structured_question_llm
+    chain = _question_prompt | llm | _question_parser
     return await chain.ainvoke(
         {
             "profile_json": profile.model_dump_json(),
@@ -204,7 +204,7 @@ async def generate_follow_up(
     if not candidate_answer.strip():
         raise ValueError("Candidate answer cannot be empty.")
 
-    chain = _follow_up_prompt | _structured_follow_up_llm
+    chain = _follow_up_prompt | llm | _follow_up_parser
     return await chain.ainvoke(
         {
             "profile_json": profile.model_dump_json(),

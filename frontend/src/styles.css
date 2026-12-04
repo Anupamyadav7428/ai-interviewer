@@ -5,3 +5,12 @@
 
 @media(max-width:900px){.app-shell{padding-left:4vw;padding-right:4vw}.welcome-layout{gap:4%;grid-template-columns:1fr 1fr}.feature-row{gap:15px}.room-grid{grid-template-columns:1fr}.video-card{min-height:500px}.video-stage{min-height:390px}.right-column{grid-template-columns:.8fr 1.2fr;grid-template-rows:auto}.interviewer-card{min-height:280px}.interview-layout{padding-top:25px}}
 @media(max-width:640px){.topbar{height:68px}.secure-pill{font-size:0;padding:8px}.secure-pill svg{width:16px;height:16px}.welcome-layout{display:flex;flex-direction:column;align-items:stretch;padding:48px 0;gap:35px}.welcome-copy h1{font-size:48px;letter-spacing:-2.5px}.hero-subtitle{font-size:13px}.feature-row{gap:14px 20px;margin-top:30px}.feature-row>div{min-width:42%}.upload-card{padding:23px}.ready-layout{min-height:calc(100vh - 140px);padding:40px 0}.ready-layout h1{font-size:34px}.profile-card{padding:18px}.interview-heading{align-items:flex-start;flex-direction:column;gap:18px}.progress-wrap{width:100%}.interview-heading h2{font-size:23px}.video-card{min-height:400px}.video-stage{min-height:300px}.right-column{grid-template-columns:1fr;grid-template-rows:210px auto}.interviewer-card{min-height:210px}.question-card{padding:18px}.question-card h3{font-size:16px}.answer-actions{flex-wrap:wrap}.record-btn,.submit-btn{flex:1}.room-footer{font-size:9px}.site-footer{flex-wrap:wrap;justify-content:center;text-align:center;padding-bottom:8px}.site-footer span:nth-child(2){display:none}.result-stats{gap:35px}}
+
+
+.stage-message {
+  margin: 12px auto 0;
+  max-width: 520px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.5;
+}

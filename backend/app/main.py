@@ -192,9 +192,9 @@ async def submit_interview_answer(session_id: str, request: SubmitAnswerRequest)
 
 @app.get("/api/v1/interviews/chain/graph")
 async def interview_chain_graph():
-    """Return Mermaid diagrams for the LangChain interview pipelines."""
+    """Return ASCII diagrams for the LangChain interview pipelines."""
     return {
-        "format": "mermaid",
+        "format": "ascii",
         "graphs": get_interview_chain_graphs(),
     }
 

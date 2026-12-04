@@ -120,7 +120,7 @@ function App() {
 
   const beginInterview = async () => {
     if (!profile) return;
-    setStageMessage('Generating 3 HR and 15 technical questions...');
+    setStageMessage('Preparing your first interview question...');
     setBusy(true); setError('');
     try {
       const result = await api('/api/v1/interviews/start', {
@@ -301,12 +301,12 @@ function App() {
           <div className="skill-list">{(profile?.skills || profile?.technical_skills || []).slice(0, 8).map((skill, i) => <span key={i} className="skill-chip">{typeof skill === 'string' ? skill : skill.name || skill.skill}</span>)}</div>
           <div className="interview-plan">
             <div><span className="plan-number">03</span><span><b>HR questions</b><small>Background, journey & goals</small></span></div>
-            <div><span className="plan-number">15</span><span><b>Technical questions</b><small>Based on your skills & projects</small></span></div>
+            <div><span className="plan-number">15</span><span><b>Technical questions</b><small>Adapted to your answers and projects</small></span></div>
             <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Real-time video interview</b><small>Live voice and camera streaming</small></span></div>
           </div>
         </div>
         <button className="primary-btn start-btn" onClick={beginInterview} disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Preparing your interview...</> : <>Enter interview room <ArrowRight size={17} /></>}</button>
-        {busy && <p className="muted stage-message">{stageMessage} Keep this page open; question generation can take a little time.</p>}
+        {busy && <p className="muted stage-message">{stageMessage} Your next question will adapt to your answers.</p>}
         <button className="text-btn" onClick={restart}><X size={14} /> Choose another resume</button>
         {error && <p className="error-text">{error}</p>}
       </section>}

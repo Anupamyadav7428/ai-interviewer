@@ -129,7 +129,12 @@ function App() {
   };
 
   useEffect(() => {
-    if (phase !== 'interview' || !question || muted) return;
+    if (phase !== 'interview' || !question) return;
+    if (muted) {
+      window.speechSynthesis?.cancel();
+      spokenQuestionRef.current = '';
+      return;
+    }
     const key = question.id || question.question;
     if (spokenQuestionRef.current === key) return;
     spokenQuestionRef.current = key;

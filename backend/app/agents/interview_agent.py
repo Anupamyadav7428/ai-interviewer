@@ -111,12 +111,11 @@ def get_interview_chain_graphs() -> dict[str, str]:
     C --> D[Generate HR and technical questions]
     D --> E[Start interview session]
     E --> F[Ask one question]
-    F --> G[Evaluate candidate answer]
-    G --> H{Follow-up needed?}
+    F --> G[Record candidate voice answer]
+    G --> H{More questions?}
     H -- Yes --> F
-    H -- No --> I{More questions?}
-    I -- Yes --> F
-    I -- No --> J[Return interview summary]
+    H -- No --> I[Evaluate all answers]
+    I --> J[Generate final candidate report]
     """
     return {
         "interview_flow": interview_flow,

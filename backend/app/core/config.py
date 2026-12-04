@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     INTERVIEW_TECH_BATCH_SIZE: int = 5
     INTERVIEW_MAX_FOLLOWUPS_PER_QUESTION: int = 1
     INTERVIEW_SESSION_TTL_MINUTES: int = 180
+    ANSWER_SCORE_MIN: int = 1
+    ANSWER_SCORE_MAX: int = 10
 
     # Resume RAG
     EMBEDDINGS_MODEL_NAME: str = "sentence-transformers/all-MiniLM-L6-v2"

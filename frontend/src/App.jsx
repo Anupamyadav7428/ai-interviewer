@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, AudioLines, BadgeCheck, BrainCircuit, Camera, CameraOff,
   Check, ChevronRight, CircleHelp, Clock3, FileText, Headphones,

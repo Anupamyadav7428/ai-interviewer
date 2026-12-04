@@ -168,7 +168,7 @@ async def start_interview(request: StartInterviewRequest):
 
 @app.post("/api/v1/interviews/{session_id}/answer")
 async def submit_interview_answer(session_id: str, request: SubmitAnswerRequest):
-    """Evaluate the current answer, optionally ask one follow-up, then advance."""
+    """Record the current answer; evaluate all answers only after the final question."""
     started = perf_counter()
     logger.info("[API] POST /interviews/%s/answer received", session_id)
     try:
@@ -186,7 +186,7 @@ async def submit_interview_answer(session_id: str, request: SubmitAnswerRequest)
         logger.exception("Could not process interview answer")
         raise HTTPException(
             status_code=503,
-            detail="Could not evaluate this answer. Check that Ollama is running and retry.",
+            detail="Could not record or finalize this interview answer. Check that Ollama is running and retry.",
         )
 
 

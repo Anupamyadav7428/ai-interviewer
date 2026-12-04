@@ -51,7 +51,7 @@ class StartInterviewRequest(BaseModel):
 
 
 class SubmitAnswerRequest(BaseModel):
-    answer: str = Field(min_length=1, max_length=12000)
+    answer: str = Field(min_length=1, max_length=settings.CHAT_MAX_CHARS)
 
 
 @app.get("/")

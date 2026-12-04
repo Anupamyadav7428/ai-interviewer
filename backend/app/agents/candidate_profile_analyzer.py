@@ -76,7 +76,9 @@ def classify_experience(years: float) -> ExperienceBand:
 
 def get_interview_strategy(profile: CandidateProfile) -> dict:
     """Return a resume- and experience-aware plan with an easy-to-medium ceiling."""
-    band = profile.experience_band
+    # Derive the band from the numeric experience value. This also handles
+    # profiles created directly in code where experience_band retains its default.
+    band = classify_experience(profile.professional_experience_years)
 
     focus_by_band = {
         ExperienceBand.FRESHER: [

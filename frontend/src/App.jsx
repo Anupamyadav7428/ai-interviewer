@@ -49,13 +49,9 @@ function App() {
   const [listening, setListening] = useState(false);
   const [muted, setMuted] = useState(false);
   const [cameraError, setCameraError] = useState('');
-  const [voiceSupported, setVoiceSupported] = useState(true);
   const [stageMessage, setStageMessage] = useState('Ready to prepare your interview');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
-  const recognitionRef = useRef(null);
-  const spokenQuestionRef = useRef('');
-  const transcriptRef = useRef('');
   const submittingRef = useRef(false);
   const liveSessionRef = useRef(null);
   const sessionRef = useRef(null);
@@ -334,7 +330,7 @@ function App() {
           </div>
           <div className="right-column">
             <div className="glass-card interviewer-card">
-              <div className="audio-orb-wrap"><div className="orb-ring ring-a" /><div className="orb-ring ring-b" /><div className="audio-orb"><AudioLines size={32} /></div><span className="orb-status"><span className="live-dot" /> {listening ? 'CANDIDATE SPEAKING' : busy ? 'THINKING' : 'INTERVIEWER'}</span></div>
+              <div className="audio-orb-wrap"><div className="orb-ring ring-a" /><div className="orb-ring ring-b" /><div className="audio-orb"><AudioLines size={32} /></div><span className="orb-status"><span className="live-dot" /> {busy ? 'PROCESSING ANSWER' : listening ? 'MICROPHONE LIVE' : 'INTERVIEWER'}</span></div>
               <h3>Your interviewer</h3><p className="muted">Live audio + video · Gemini Live</p>
               <div className="sound-bars">{Array.from({ length: 25 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</div>
               <div className="voice-actions"><button className="voice-action" onClick={() => { const next = !muted; setMuted(next); liveSessionRef.current?.muteOutput(next); }}><span>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</span>{muted ? 'Unmute voice' : 'Mute interviewer'}</button><span className="voice-separator" /><span className="voice-action static"><Mic size={16} /> Voice answers only</span></div>
@@ -342,13 +338,12 @@ function App() {
             <div className="glass-card question-card">
               <div className="question-top"><span className="section-label">CURRENT QUESTION</span><span className="question-category">{question?.category || 'INTERVIEW'}</span></div>
               <h3>{question?.question}</h3>
-              <p className="question-hint"><AudioLines size={14} /> {busy ? 'Please wait while I prepare the next question.' : listening ? 'I’m listening. Take your time and speak naturally.' : 'Your microphone and camera stream continuously to the live interviewer.'}</p>
+              <p className="question-hint"><AudioLines size={14} /> {busy ? 'Please wait while I prepare the next question.' : listening ? 'Microphone is live. Answer naturally when the interviewer finishes.' : 'Your microphone and camera stream continuously to the live interviewer.'}</p>
               <div className="voice-answer-status">
                 <span className={listening ? 'record-dot active' : 'voice-ready-dot'} />
                 <span>{busy ? 'Preparing your next question…' : listening ? 'Listening to your answer' : 'Microphone live'}</span>
               </div>
               {error && <p className="error-text">{error}</p>}
-              {!voiceSupported && <small className="muted">Please use a supported browser such as Chrome or Edge to complete this voice interview.</small>}
             </div>
           </div>
         </div>

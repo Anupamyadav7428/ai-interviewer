@@ -47,6 +47,7 @@ export function connectGeminiLive({ token, model, mediaStream, videoElement, onS
     let currentTranscript = '';
     let sessionHandle = null;
     let reconnectRequested = false;
+    let reconnectAttempts = 0;
     const activeAudioSources = new Set();
 
     const send = payload => {
@@ -68,8 +69,8 @@ export function connectGeminiLive({ token, model, mediaStream, videoElement, onS
     const sendText = text => send({ realtimeInput: { text } });
 
     const startMediaPumps = async () => {
-      inputContext = new AudioContext({ sampleRate: 16000 });
-      outputContext = new AudioContext({ sampleRate: 24000 });
+      inputContext = new AudioContext();
+      outputContext = new AudioContext();
       await Promise.all([inputContext.resume(), outputContext.resume()]);
       source = inputContext.createMediaStreamSource(mediaStream);
       processor = inputContext.createScriptProcessor(4096, 1, 1);
@@ -165,6 +166,7 @@ export function connectGeminiLive({ token, model, mediaStream, videoElement, onS
           const message = JSON.parse(raw);
           if (message.setupComplete) {
             if (!mediaPumpsStarted) await startMediaPumps();
+            reconnectAttempts = 0;
             onStatus?.(resumeHandle ? 'Gemini Live connection restored' : 'Connected · microphone and camera streaming');
             if (!resolved) {
               resolved = true;
@@ -226,13 +228,14 @@ export function connectGeminiLive({ token, model, mediaStream, videoElement, onS
 
       ws.onclose = event => {
         if (closed || socket !== ws) return;
-        if ((reconnectRequested || event.code !== 1000) && sessionHandle) {
+        if ((reconnectRequested || event.code !== 1000) && sessionHandle && reconnectAttempts < 2) {
           reconnectRequested = false;
+          reconnectAttempts += 1;
           connectSocket(sessionHandle);
           return;
         }
         if (!resolved) reject(new Error('Gemini Live disconnected before the session was ready (code ' + event.code + ').'));
-        else if (event.code !== 1000) onError?.('Gemini Live disconnected (code ' + event.code + '). Please restart the interview.');
+        else if (event.code !== 1000 || reconnectRequested) onError?.('Gemini Live disconnected and could not restore the session. Please restart the interview.');
       };
     };
 

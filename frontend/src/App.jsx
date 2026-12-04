@@ -9,9 +9,25 @@ import {
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
 
 async function api(path, options = {}) {
-  const response = await fetch(`${API_BASE}${path}`, options);
+  const started = performance.now();
+  console.info(`[FRONTEND API] -> ${path}`);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 180000);
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, { ...options, signal: options.signal || controller.signal });
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('The request took longer than 3 minutes. Check the backend terminal for the exact stage.');
+    throw new Error('Cannot reach the backend. Confirm FastAPI is running and VITE_API_BASE_URL is correct.');
+  } finally {
+    window.clearTimeout(timeout);
+  }
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.detail || 'Something went wrong. Please try again.');
+  if (!response.ok) {
+    console.error(`[FRONTEND API] <- ${path} HTTP ${response.status}`, payload);
+    throw new Error(payload.detail || 'Something went wrong. Please try again.');
+  }
+  console.info(`[FRONTEND API] <- ${path} HTTP ${response.status} in ${((performance.now() - started) / 1000).toFixed(2)}s`);
   return payload;
 }
 
@@ -33,6 +49,7 @@ function App() {
   const [muted, setMuted] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [voiceSupported, setVoiceSupported] = useState(true);
+  const [stageMessage, setStageMessage] = useState('Ready to prepare your interview');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const recognitionRef = useRef(null);
@@ -84,6 +101,8 @@ function App() {
 
   const beginInterview = async () => {
     if (!profile) return;
+    console.info('[INTERVIEW] Stage 1/3: requesting question generation');
+    setStageMessage('Generating 3 HR and 15 technical questions...');
     setBusy(true); setError('');
     try {
       const result = await api('/api/v1/interviews/start', {
@@ -91,6 +110,8 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ candidate_profile: profile })
       });
+      console.info('[INTERVIEW] Stage 2/3: session created', result.session_id);
+      setStageMessage('Interview session created. Preparing camera and voice...');
       setSession(result.session_id);
       setQuestion(result.current_question);
       setProgress(result.progress);
@@ -98,8 +119,13 @@ function App() {
       setAnswer('');
       setPhase('interview');
       await enableCamera();
-    } catch (err) { setError(err.message); }
-    finally { setBusy(false); }
+      console.info('[INTERVIEW] Stage 3/3: interview room ready');
+      setStageMessage('Interview room ready');
+    } catch (err) {
+      console.error('[INTERVIEW] Start failed:', err);
+      setError(err.message);
+      setStageMessage('Interview setup failed');
+    } finally { setBusy(false); }
   };
 
   useEffect(() => {
@@ -109,10 +135,23 @@ function App() {
     spokenQuestionRef.current = key;
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
+      const voices = window.speechSynthesis.getVoices();
+      const preferredVoice = voices.find(voice => /en-IN/i.test(voice.lang))
+        || voices.find(voice => /en-US|en-GB/i.test(voice.lang))
+        || voices[0];
+      console.info('[VOICE] Available browser voices:', voices.map(voice => ({ name: voice.name, lang: voice.lang, default: voice.default })));
+      console.info('[VOICE] Speaking question:', { question: question.question, selectedVoice: preferredVoice?.name, language: preferredVoice?.lang });
       const utterance = new SpeechSynthesisUtterance(question.question);
+      if (preferredVoice) utterance.voice = preferredVoice;
+      utterance.lang = preferredVoice?.lang || 'en-IN';
       utterance.rate = 0.96;
       utterance.pitch = 1;
+      utterance.onstart = () => console.info('[VOICE] Playback started');
+      utterance.onend = () => console.info('[VOICE] Playback finished');
+      utterance.onerror = event => console.error('[VOICE] Playback error:', event.error);
       window.speechSynthesis.speak(utterance);
+    } else {
+      console.warn('[VOICE] Speech synthesis is unavailable in this browser');
     }
   }, [phase, question, muted]);
 
@@ -235,6 +274,7 @@ function App() {
           </div>
         </div>
         <button className="primary-btn start-btn" onClick={beginInterview} disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Preparing your interview...</> : <>Enter interview room <ArrowRight size={17} /></>}</button>
+        {busy && <p className="muted stage-message">{stageMessage} Keep this page open; question generation can take a little time.</p>}
         <button className="text-btn" onClick={restart}><X size={14} /> Choose another resume</button>
         {error && <p className="error-text">{error}</p>}
       </section>}

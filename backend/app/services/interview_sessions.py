@@ -18,6 +18,7 @@ class InterviewSession:
     current_index: int = 0
     current_question: dict = field(default_factory=dict)
     follow_up_pending: bool = False
+    follow_up_count: int = 0
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     history: list[dict] = field(default_factory=list)
     status: str = "in_progress"
@@ -82,7 +83,9 @@ async def answer_interview_question(session_id: str, answer: str) -> dict:
         raise ValueError("Answer cannot be empty.")
 
     answered_question = session.current_question
-    allow_follow_up = not session.follow_up_pending
+    allow_follow_up = (
+        session.follow_up_count < settings.INTERVIEW_MAX_FOLLOWUPS_PER_QUESTION
+    )
     evaluation = await evaluate_candidate_answer(
         profile=session.profile,
         question=answered_question["question"],
@@ -103,6 +106,7 @@ async def answer_interview_question(session_id: str, answer: str) -> dict:
 
     if evaluation.should_follow_up and allow_follow_up:
         session.follow_up_pending = True
+        session.follow_up_count += 1
         session.current_question = {
             "id": f'{answered_question["id"]}-FOLLOWUP',
             "category": answered_question["category"],
@@ -123,6 +127,7 @@ async def answer_interview_question(session_id: str, answer: str) -> dict:
         }
 
     session.follow_up_pending = False
+    session.follow_up_count = 0
     session.current_index += 1
 
     if session.current_index >= len(session.questions):

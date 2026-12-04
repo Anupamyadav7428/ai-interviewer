@@ -139,7 +139,7 @@ full-time employment. Do not repeat questions. Return all required fields.
         ),
         (
             "human",
-            "Candidate profile (JSON):\\n{profile_json}\\n\\nGenerate the 3 HR questions.",
+            "Candidate profile (JSON):\n{profile_json}\n\nGenerate the 3 HR questions.",
         ),
     ]
 ).partial(format_instructions=_hr_batch_parser.get_format_instructions())
@@ -170,7 +170,7 @@ Return exactly 5 complete technical questions.
         ),
         (
             "human",
-            "Candidate profile (JSON):\\n{profile_json}\\n\\nInterview strategy (JSON):\\n{strategy_json}\\n\\nThis is technical batch {batch_number} of 3.\\nPreviously generated questions (avoid overlap):\\n{previous_questions}\\n\\nGenerate five new questions.",
+            "Candidate profile (JSON):\n{profile_json}\n\nInterview strategy (JSON):\n{strategy_json}\n\nThis is technical batch {batch_number} of 3.\nPreviously generated questions (avoid overlap):\n{previous_questions}\n\nGenerate five new questions.",
         ),
     ]
 ).partial(format_instructions=_technical_batch_parser.get_format_instructions())

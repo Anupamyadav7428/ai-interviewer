@@ -3,9 +3,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import httpx
+import logging
 
 from app.core.config import settings
 
+
+logger = logging.getLogger(__name__)
 
 TOKEN_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/auth_tokens"
 
@@ -56,6 +59,14 @@ async def create_ephemeral_live_token() -> str:
                 "Content-Type": "application/json",
             },
             json=payload,
+        )
+    if not response.is_success:
+        # Log Google's error response so the actual cause of a token rejection is visible
+        # in backend logs. Never log the API key or request headers.
+        logger.error(
+            "[GEMINI_LIVE] Google token endpoint returned %s: %s",
+            response.status_code,
+            response.text,
         )
     response.raise_for_status()
     token_name = response.json().get("name")

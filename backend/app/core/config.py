@@ -7,6 +7,10 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     FRONTEND_URL: str = "http://localhost:5173"
 
+    # Gemini Live API (real-time interview audio/video)
+    GEMINI_API_KEY: str = ""
+    GEMINI_LIVE_MODEL: str = "gemini-3.8-live"
+
     # Local LLM
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen3.5:4b"

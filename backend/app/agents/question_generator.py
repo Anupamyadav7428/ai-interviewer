@@ -8,6 +8,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field, model_validator
 
 from app.ai.llm import llm
+from app.core.config import settings
 from app.agents.candidate_profile_analyzer import (
     CandidateProfile,
     get_interview_strategy,
@@ -237,6 +238,15 @@ async def generate_interview_questions(
         hr_questions=hr_batch.hr_questions,
         technical_questions=technical_questions,
     )
+
+
+def get_question_generation_chain_graphs() -> dict[str, str]:
+    \"\"\"Return Mermaid graphs for the HR, technical, and follow-up LCEL chains.\"\"\"
+    return {
+        \"hr_question_generation\": (_hr_batch_prompt | llm | _hr_batch_parser).get_graph().draw_mermaid(),
+        \"technical_question_generation\": (_technical_batch_prompt | llm | _technical_batch_parser).get_graph().draw_mermaid(),
+        \"adaptive_follow_up\": (_follow_up_prompt | llm | _follow_up_parser).get_graph().draw_mermaid(),
+    }
 
 
 async def generate_follow_up(

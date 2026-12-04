@@ -32,25 +32,25 @@ async def create_ephemeral_live_token() -> str:
             "uses": 1,
             "expireTime": (now + timedelta(minutes=30)).isoformat().replace("+00:00", "Z"),
             "newSessionExpireTime": (now + timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
-            "liveConnectConstraints": {
-                "model": f"models/{settings.GEMINI_LIVE_MODEL}",
-                "config": {
-                    "responseModalities": ["AUDIO"],
-                    "speechConfig": {
-                        "voiceConfig": {
-                            "prebuiltVoiceConfig": {"voiceName": "Puck"}
-                        }
-                    },
-                    "inputAudioTranscription": {},
-                    "outputAudioTranscription": {},
-                    "contextWindowCompression": {"slidingWindow": {}},
-                    "sessionResumption": {},
-                    "systemInstruction": {
-                        "parts": [{"text": LIVE_SYSTEM_INSTRUCTION}]
-                    },
+        },
+        "liveConnectConstraints": {
+            "model": f"models/{settings.GEMINI_LIVE_MODEL}",
+            "config": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {"voiceName": "Puck"}
+                    }
+                },
+                "inputAudioTranscription": {},
+                "outputAudioTranscription": {},
+                "contextWindowCompression": {"slidingWindow": {}},
+                "sessionResumption": {},
+                "systemInstruction": {
+                    "parts": [{"text": LIVE_SYSTEM_INSTRUCTION}]
                 },
             },
-        }
+        },
     }
 
     async with httpx.AsyncClient(timeout=20.0) as client:

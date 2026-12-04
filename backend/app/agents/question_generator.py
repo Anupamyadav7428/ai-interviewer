@@ -293,8 +293,8 @@ def get_question_generation_chain_graphs() -> dict[str, str]:
     """Return ASCII visualizations for the HR, technical, and follow-up LCEL chains."""
     return {
         "hr_question_generation": (_hr_batch_prompt | llm | _hr_batch_parser).get_graph().draw_ascii(),
-        "technical_question_generation": (_technical_batch_prompt | llm | _technical_batch_parser).get_graph().draw_mermaid(),
-        "adaptive_follow_up": (_follow_up_prompt | llm | _follow_up_parser).get_graph().draw_mermaid(),
+        "technical_question_generation": (_technical_batch_prompt | llm | _technical_batch_parser).get_graph().draw_ascii(),
+        "adaptive_follow_up": (_follow_up_prompt | llm | _follow_up_parser).get_graph().draw_ascii(),
     }
 
 

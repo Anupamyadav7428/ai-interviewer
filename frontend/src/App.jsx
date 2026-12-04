@@ -11,12 +11,13 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').
 
 async function api(path, options = {}) {
   const started = performance.now();
+  const { timeoutMs = 180000, ...fetchOptions } = options;
   console.info(`[FRONTEND API] -> ${path}`);
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 180000);
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   let response;
   try {
-    response = await fetch(`${API_BASE}${path}`, { ...options, signal: options.signal || controller.signal });
+    response = await fetch(`${API_BASE}${path}`, { ...fetchOptions, signal: fetchOptions.signal || controller.signal });
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('The request took longer than 3 minutes. Check the backend terminal for the exact stage.');
     throw new Error('Cannot reach the backend. Confirm FastAPI is running and VITE_API_BASE_URL is correct.');
@@ -204,6 +205,7 @@ function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ answer: finalAnswer }),
+        timeoutMs: 1800000,
       });
       setProgress(result.progress || progress);
       setAnswer('');

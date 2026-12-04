@@ -13,16 +13,16 @@ SECTIONS = [
 ]
 
 HEADING_RE = re.compile(
-    r"^\\s*(" + "|".join(
+    r"^\s*(" + "|".join(
         re.escape(section) for section in sorted(SECTIONS, key=len, reverse=True)
-    ) + r")\\s*:?\\s*$",
+    ) + r")\s*:?\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
 
 _fallback = RecursiveCharacterTextSplitter(
     chunk_size=settings.RAG_CHUNK_SIZE,
     chunk_overlap=settings.RAG_CHUNK_OVERLAP,
-    separators=["\\n\\n", "\\n", "• ", "- ", ". ", " "],
+    separators=["\n\n", "\n", "• ", "- ", ". ", " "],
 )
 
 
@@ -60,7 +60,7 @@ def split_resume(text: str, source: str = "resume") -> list[Document]:
         for chunk in _fallback.split_text(body):
             docs.append(
                 Document(
-                    page_content=f"{section.title()}:\\n{chunk}",
+                    page_content=f"{section.title()}:\n{chunk}",
                     metadata={"source": source, "section": section},
                 )
             )

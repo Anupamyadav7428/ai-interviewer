@@ -107,6 +107,7 @@ async def answer_interview_question(session_id: str, answer: str) -> dict:
     if evaluation.should_follow_up and allow_follow_up:
         session.follow_up_pending = True
         session.follow_up_count += 1
+        session.follow_up_count += 1
         session.current_question = {
             "id": f'{answered_question["id"]}-FOLLOWUP',
             "category": answered_question["category"],

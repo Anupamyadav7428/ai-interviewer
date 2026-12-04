@@ -109,49 +109,71 @@ class FollowUpDecision(BaseModel):
         return self
 
 
-_question_parser = PydanticOutputParser(pydantic_object=InterviewQuestionSet)
+class HRQuestionBatch(BaseModel):
+    hr_questions: list[HRQuestion] = Field(min_length=3, max_length=3)
+
+
+class TechnicalQuestionBatch(BaseModel):
+    technical_questions: list[TechnicalQuestion] = Field(min_length=5, max_length=5)
+
+
+_hr_batch_parser = PydanticOutputParser(pydantic_object=HRQuestionBatch)
+_technical_batch_parser = PydanticOutputParser(pydantic_object=TechnicalQuestionBatch)
 _follow_up_parser = PydanticOutputParser(pydantic_object=FollowUpDecision)
 
 
-_question_prompt = ChatPromptTemplate.from_messages(
+_hr_batch_prompt = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            """You are an experienced but fair technical interviewer.
-Create a personalized interview plan using only the supplied candidate profile.
-
-The interview MUST contain exactly 3 HR questions and exactly 15 technical
-questions. The three HR questions must cover:
+            """You are an experienced, fair HR interviewer.
+Generate exactly 3 concise, natural HR interview questions using only the
+candidate profile. Cover these three areas, one question each:
 1. Candidate introduction and background.
 2. Education or learning journey.
-3. Work/internship experience, responsibilities, or career goals. Adapt this
-   to the candidate; do not imply internships are full-time employment.
-
-Technical question rules:
-- Base questions on skills, tools, frameworks, work, and projects in the profile.
-- Prioritize the candidate's strongest/repeated resume skills and concrete project work.
-- Include a sensible mix of fundamentals, project understanding, practical usage,
-  and simple day-to-day scenarios.
-- Adapt depth to the experience band and question_focus in the strategy.
-- Keep every question easy or medium. Never create advanced, expert, or trivia questions.
-- Do not assume a skill or technology that is absent from the profile. If the
-  profile has few technical details, use broadly relevant computer science
-  fundamentals and clearly identify that basis in resume_evidence.
-- Ask clear, conversational questions, one concept at a time.
-- Do not repeat or paraphrase the same question.
-- For each technical question, include a topic, resume_evidence, difficulty,
-  evaluation_criteria, and expected_answer_points.
-- Do not include answers in the question text.
-Return exactly the requested counts; do not add or remove questions.
+3. Work/internship experience, responsibilities, or career goals.
+Adapt the third question to the candidate. Do not imply internships are
+full-time employment. Do not repeat questions. Return all required fields.
 
 {format_instructions}""",
         ),
         (
             "human",
-            "Candidate profile (JSON):\n{profile_json}\n\nInterview strategy (JSON):\n{strategy_json}\n\nGenerate the complete interview question set.",
+            "Candidate profile (JSON):\\n{profile_json}\\n\\nGenerate the 3 HR questions.",
         ),
     ]
-).partial(format_instructions=_question_parser.get_format_instructions())
+).partial(format_instructions=_hr_batch_parser.get_format_instructions())
+
+
+_technical_batch_prompt = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            """You are an experienced but fair technical interviewer.
+Generate exactly 5 technical interview questions for this candidate.
+
+Rules:
+- Use only skills, tools, frameworks, work, and projects present in the profile.
+- Adapt depth to the experience band and question_focus in the strategy.
+- Every question must be easy or medium, never advanced or expert.
+- Ask clear, conversational questions about one concept at a time.
+- Include a mix of fundamentals, project understanding, practical usage, and
+  simple day-to-day scenarios across the complete interview.
+- Do not repeat or paraphrase any previously generated question.
+- Do not assume technologies absent from the profile.
+- Every item must include question, topic, resume_evidence, difficulty,
+  evaluation_criteria, and expected_answer_points.
+- Do not include answers in the question text.
+Return exactly 5 complete technical questions.
+
+{format_instructions}""",
+        ),
+        (
+            "human",
+            "Candidate profile (JSON):\\n{profile_json}\\n\\nInterview strategy (JSON):\\n{strategy_json}\\n\\nThis is technical batch {batch_number} of 3.\\nPreviously generated questions (avoid overlap):\\n{previous_questions}\\n\\nGenerate five new questions.",
+        ),
+    ]
+).partial(format_instructions=_technical_batch_parser.get_format_instructions())
 
 _follow_up_prompt = ChatPromptTemplate.from_messages(
     [
@@ -181,14 +203,39 @@ question=null. Never introduce technologies not supported by the profile.
 async def generate_interview_questions(
     profile: CandidateProfile,
 ) -> InterviewQuestionSet:
-    """Generate exactly 3 HR and 15 resume-aware technical questions."""
+    """Generate 3 HR and 15 technical questions in small, validated LLM calls."""
     strategy = get_interview_strategy(profile)
-    chain = _question_prompt | llm | _question_parser
-    return await chain.ainvoke(
-        {
-            "profile_json": profile.model_dump_json(),
-            "strategy_json": json.dumps(strategy, ensure_ascii=False),
-        }
+    profile_json = profile.model_dump_json()
+    strategy_json = json.dumps(strategy, ensure_ascii=False)
+
+    # Keep each response small so local models can complete valid structured JSON.
+    hr_chain = _hr_batch_prompt | llm | _hr_batch_parser
+    hr_batch = await hr_chain.ainvoke({"profile_json": profile_json})
+
+    technical_chain = _technical_batch_prompt | llm | _technical_batch_parser
+    technical_questions: list[TechnicalQuestion] = []
+    for batch_number in range(1, 4):
+        previous_questions = [
+            question.question for question in technical_questions
+        ]
+        batch = await technical_chain.ainvoke(
+            {
+                "profile_json": profile_json,
+                "strategy_json": strategy_json,
+                "batch_number": batch_number,
+                "previous_questions": json.dumps(
+                    previous_questions,
+                    ensure_ascii=False,
+                ),
+            }
+        )
+        technical_questions.extend(batch.technical_questions)
+
+    # Final validation still enforces exact counts and catches duplicates
+    # across separate LLM calls, not just within an individual batch.
+    return InterviewQuestionSet(
+        hr_questions=hr_batch.hr_questions,
+        technical_questions=technical_questions,
     )
 
 

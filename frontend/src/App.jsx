@@ -153,8 +153,10 @@ function App() {
           video: false,
         });
       }
-      const tokenData = await api('/api/v1/live/token', { method: 'POST' });
+      // Keep the stream in the ref before the token request so the outer
+      // error handler can stop the microphone/camera if token provisioning fails.
       streamRef.current = media;
+      const tokenData = await api('/api/v1/live/token', { method: 'POST' });
       setCameraOn(media.getVideoTracks().some(track => track.readyState === 'live'));
       await new Promise(resolve => requestAnimationFrame(resolve));
       if (videoRef.current) videoRef.current.srcObject = media;

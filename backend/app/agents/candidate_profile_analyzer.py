@@ -185,7 +185,7 @@ details from all sections, not merely a short summary.""",
 
 _structured_profile_llm = llm.with_structured_output(
     CandidateProfile,
-    method="json_schema",
+    method="json_mode",
 )
 
 

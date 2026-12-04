@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str = "qwen3.5:4b"
 
     FRONTEND_URL: str = "http://localhost:5173"
+    TEMPERATURE: float = 0.3
 
     model_config = SettingsConfigDict(
         env_file=".env",

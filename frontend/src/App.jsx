@@ -364,7 +364,7 @@ function App() {
         <div className="ready-icon"><BadgeCheck size={30} /></div><div className="eyebrow">INTERVIEW COMPLETE</div>
         <h1>Well done, <span className="gradient-text">{candidateName.split(' ')[0]}.</span></h1>
         <p className="muted ready-description">You've completed your AI interview. Here's a snapshot of your session.</p>
-        <div className="glass-card result-card"><span className="section-label">YOUR INTERVIEW SNAPSHOT</span><div className="score-number">{summary?.average_score ?? '—'}<small>/10</small></div><p className="muted">Average answer score</p><div className="result-stats"><div><b>{summary?.main_questions ?? 18}</b><small>Main questions</small></div><div><b>{summary?.answered_items ?? '—'}</b><small>Answers evaluated</small></div></div></div>
+        <div className="glass-card result-card"><span className="section-label">SESSION COMPLETE</span><h2 style={{fontFamily:'Manrope', margin:'16px 0 8px'}}>Thank you for speaking with us.</h2><p className="muted">Your interview has been recorded. The hiring team can review your responses.</p></div>
         <button className="primary-btn start-btn" onClick={restart}>Back to home <ArrowRight size={17} /></button>
       </section>}
 

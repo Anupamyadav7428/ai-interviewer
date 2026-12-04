@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+import logging
+from time import perf_counter
 from uuid import uuid4
 
 from app.agents.candidate_profile_analyzer import CandidateProfile, get_interview_strategy
@@ -24,6 +26,7 @@ class InterviewSession:
     status: str = "in_progress"
 
 
+logger = logging.getLogger(__name__)
 _sessions: dict[str, InterviewSession] = {}
 
 
@@ -49,9 +52,15 @@ def _get_session(session_id: str) -> InterviewSession:
 
 
 async def start_interview_session(profile: CandidateProfile) -> dict:
+    started = perf_counter()
     _remove_expired_sessions()
+    logger.info("[INTERVIEW_SESSION] START: generating the question set")
     question_set = await generate_interview_questions(profile)
     questions = question_set.as_ordered_list()
+    logger.info(
+        "[INTERVIEW_SESSION] QUESTIONS READY: count=%d elapsed=%.2fs",
+        len(questions), perf_counter() - started,
+    )
     if not questions:
         raise ValueError("No interview questions were generated.")
 
@@ -63,6 +72,11 @@ async def start_interview_session(profile: CandidateProfile) -> dict:
         current_question=questions[0],
     )
     _sessions[session_id] = session
+    logger.info(
+        "[INTERVIEW_SESSION] CREATED: session_id=%s first_question=%s total=%d elapsed=%.2fs",
+        session_id, session.current_question.get("id"), len(questions),
+        perf_counter() - started,
+    )
 
     return {
         "success": True,
@@ -83,6 +97,11 @@ async def answer_interview_question(session_id: str, answer: str) -> dict:
         raise ValueError("Answer cannot be empty.")
 
     answered_question = session.current_question
+    evaluation_started = perf_counter()
+    logger.info(
+        "[INTERVIEW_SESSION] EVALUATING: session_id=%s question=%s answer_chars=%d",
+        session_id, answered_question.get("id"), len(answer),
+    )
     allow_follow_up = (
         session.follow_up_count < settings.INTERVIEW_MAX_FOLLOWUPS_PER_QUESTION
     )
@@ -93,6 +112,11 @@ async def answer_interview_question(session_id: str, answer: str) -> dict:
         allow_follow_up=allow_follow_up,
     )
 
+    logger.info(
+        "[INTERVIEW_SESSION] EVALUATION COMPLETE: session_id=%s question=%s score=%s elapsed=%.2fs",
+        session_id, answered_question.get("id"), evaluation.score,
+        perf_counter() - evaluation_started,
+    )
     session.history.append(
         {
             "question_id": answered_question["id"],

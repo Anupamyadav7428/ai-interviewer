@@ -66,9 +66,9 @@ async def log_startup_diagnostics():
     )
     try:
         graphs = get_interview_chain_graphs()
-        for graph_name, mermaid in graphs.items():
-            logger.info("[CHAIN_GRAPH:%s]\n%s", graph_name, mermaid)
-        logger.info("[STARTUP] Printed %d LangChain graphs to backend console", len(graphs))
+        for graph_name, ascii_graph in graphs.items():
+            logger.info("[CHAIN_GRAPH:%s]\n%s", graph_name, ascii_graph)
+        logger.info("[STARTUP] Printed %d ASCII LangChain graphs to backend console", len(graphs))
     except Exception:
         logger.exception("[STARTUP] Could not build LangChain graph diagnostics")
 

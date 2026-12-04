@@ -54,6 +54,8 @@ function App() {
   const streamRef = useRef(null);
   const recognitionRef = useRef(null);
   const spokenQuestionRef = useRef('');
+  const transcriptRef = useRef('');
+  const submittingRef = useRef(false);
 
   const stopListening = useCallback(() => {
     try { recognitionRef.current?.stop(); } catch { /* already stopped */ }
@@ -128,6 +130,44 @@ function App() {
     } finally { setBusy(false); }
   };
 
+  function startVoiceAnswer() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setVoiceSupported(false);
+      setError('Voice recognition is not supported in this browser. Please use the latest Chrome or Edge.');
+      return;
+    }
+    if (busy || submittingRef.current) return;
+    transcriptRef.current = '';
+    setAnswer('');
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-IN';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = () => { console.info('[VOICE] Candidate microphone active'); setListening(true); };
+    recognition.onresult = event => {
+      const spoken = Array.from(event.results).map(result => result[0]?.transcript || '').join(' ').trim();
+      transcriptRef.current = spoken;
+      setAnswer(spoken);
+      console.info('[VOICE] Candidate response captured', { characters: spoken.length });
+    };
+    recognition.onerror = event => {
+      console.error('[VOICE] Recognition error:', event.error);
+      setListening(false);
+      if (event.error !== 'no-speech' && event.error !== 'aborted') setError('We could not hear you clearly. Please check microphone permission and try again.');
+    };
+    recognition.onend = () => {
+      setListening(false);
+      const spoken = transcriptRef.current.trim();
+      if (spoken && !submittingRef.current) submitAnswer(spoken);
+      else if (!spoken) console.info('[VOICE] No answer detected; waiting for the next attempt');
+    };
+    recognitionRef.current = recognition;
+    try { recognition.start(); }
+    catch (err) { console.error('[VOICE] Could not start recognition:', err); setListening(false); setError('Could not activate the microphone. Check browser permissions.'); }
+  }
+
   useEffect(() => {
     if (phase !== 'interview' || !question) return;
     if (muted) {
@@ -141,7 +181,8 @@ function App() {
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const voices = window.speechSynthesis.getVoices();
-      const preferredVoice = voices.find(voice => /en-IN/i.test(voice.lang))
+      const preferredVoice = voices.find(voice => /Google|Microsoft.*(Natural|Online|Neural)/i.test(voice.name) && /en-IN|en-US|en-GB/i.test(voice.lang))
+        || voices.find(voice => /en-IN/i.test(voice.lang))
         || voices.find(voice => /en-US|en-GB/i.test(voice.lang))
         || voices[0];
       console.info('[VOICE] Available browser voices:', voices.map(voice => ({ name: voice.name, lang: voice.lang, default: voice.default })));
@@ -149,10 +190,14 @@ function App() {
       const utterance = new SpeechSynthesisUtterance(question.question);
       if (preferredVoice) utterance.voice = preferredVoice;
       utterance.lang = preferredVoice?.lang || 'en-IN';
-      utterance.rate = 0.96;
-      utterance.pitch = 1;
+      utterance.rate = 0.92;
+      utterance.pitch = 0.98;
+      utterance.volume = 1;
       utterance.onstart = () => console.info('[VOICE] Playback started');
-      utterance.onend = () => console.info('[VOICE] Playback finished');
+      utterance.onend = () => {
+        console.info('[VOICE] Playback finished; activating candidate microphone');
+        window.setTimeout(() => startVoiceAnswer(), 350);
+      };
       utterance.onerror = event => console.error('[VOICE] Playback error:', event.error);
       window.speechSynthesis.speak(utterance);
     } else {
@@ -160,54 +205,42 @@ function App() {
     }
   }, [phase, question, muted]);
 
-  const toggleListening = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setVoiceSupported(false);
-      setError('Speech-to-text is not supported in this browser. You can type your answer below.');
-      return;
-    }
-    if (listening) { stopListening(); return; }
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'en-IN';
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.onresult = event => {
-      let transcript = '';
-      for (let i = 0; i < event.results.length; i++) transcript += event.results[i][0].transcript + ' ';
-      setAnswer(transcript.trim());
-    };
-    recognition.onerror = () => { setListening(false); };
-    recognition.onend = () => setListening(false);
-    recognitionRef.current = recognition;
-    try { recognition.start(); setListening(true); }
-    catch { setError('Could not start the microphone. Check browser permissions.'); }
-  };
-
-  const submitAnswer = async () => {
-    if (!answer.trim() || !session) return;
+  async function submitAnswer(spokenAnswer = transcriptRef.current) {
+    const finalAnswer = spokenAnswer.trim();
+    if (!finalAnswer || !session || submittingRef.current) return;
+    submittingRef.current = true;
     stopListening(); setBusy(true); setError('');
+    console.info('[INTERVIEW] Submitting voice answer', { question: question?.id, characters: finalAnswer.length });
     try {
       const result = await api(`/api/v1/interviews/${session}/answer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ answer: answer.trim() })
+        body: JSON.stringify({ answer: finalAnswer })
       });
-      setEvaluation(result.evaluation || null);
       setProgress(result.progress || progress);
       setAnswer('');
+      transcriptRef.current = '';
+      setEvaluation(null);
       if (result.status === 'completed') {
         setSummary(result.interview_summary);
         setQuestion(null);
         setPhase('done');
         stopCamera();
-        window.speechSynthesis?.speak(new SpeechSynthesisUtterance('That completes your interview. Thank you for your time.'));
+        const closing = new SpeechSynthesisUtterance('Thank you for your time today. That brings our interview to a close. We appreciate your interest, and wish you all the best.');
+        closing.rate = 0.92;
+        closing.pitch = 0.98;
+        window.speechSynthesis?.speak(closing);
       } else {
         setQuestion(result.current_question);
       }
-    } catch (err) { setError(err.message); }
-    finally { setBusy(false); }
-  };
+    } catch (err) {
+      console.error('[INTERVIEW] Voice answer submission failed:', err);
+      setError(err.message);
+    } finally {
+      submittingRef.current = false;
+      setBusy(false);
+    }
+  }
 
   const restart = () => {
     stopCamera(); window.speechSynthesis?.cancel();
@@ -305,30 +338,26 @@ function App() {
           </div>
           <div className="right-column">
             <div className="glass-card interviewer-card">
-              <div className="audio-orb-wrap"><div className="orb-ring ring-a" /><div className="orb-ring ring-b" /><div className="audio-orb"><AudioLines size={32} /></div><span className="orb-status"><span className="live-dot" /> AI LISTENING</span></div>
+              <div className="audio-orb-wrap"><div className="orb-ring ring-a" /><div className="orb-ring ring-b" /><div className="audio-orb"><AudioLines size={32} /></div><span className="orb-status"><span className="live-dot" /> {listening ? 'CANDIDATE SPEAKING' : busy ? 'THINKING' : 'INTERVIEWER'}</span></div>
               <h3>Your interviewer</h3><p className="muted">Voice-only mode · Powered by AI</p>
               <div className="sound-bars">{Array.from({ length: 25 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</div>
-              <div className="voice-actions"><button className="voice-action" onClick={() => { setMuted(!muted); if (!muted) window.speechSynthesis?.cancel(); }}><span>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</span>{muted ? 'Unmute voice' : 'Mute voice'}</button><span className="voice-separator" /><span className="voice-action static"><Headphones size={16} /> Audio interviewer</span></div>
+              <div className="voice-actions"><button className="voice-action" onClick={() => { setMuted(!muted); if (!muted) window.speechSynthesis?.cancel(); }}><span>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</span>{muted ? 'Unmute voice' : 'Mute interviewer'}</button><span className="voice-separator" /><span className="voice-action static"><Mic size={16} /> Voice answers only</span></div>
             </div>
             <div className="glass-card question-card">
               <div className="question-top"><span className="section-label">CURRENT QUESTION</span><span className="question-category">{question?.category || 'INTERVIEW'}</span></div>
               <h3>{question?.question}</h3>
-              <p className="question-hint"><AudioLines size={14} /> Listen to the question, then share your answer below.</p>
-              {evaluation && <div className="evaluation-box"><div className="evaluation-score"><b>{evaluation.score}/10</b><span>Answer score</span></div><div><b>Quick feedback</b><p>{evaluation.feedback || 'Your answer has been evaluated.'}</p></div></div>}
-              <div className="answer-label"><span className="section-label">YOUR ANSWER</span><span>{answer.trim().split(/\s+/).filter(Boolean).length} words</span></div>
-              <textarea value={answer} onChange={e => setAnswer(e.target.value)} placeholder="Your spoken answer will appear here. You can also type..." rows={4} />
-              <div className="answer-actions">
-                <button className={listening ? 'record-btn recording' : 'record-btn'} onClick={toggleListening} disabled={busy}>
-                  {listening ? <><span className="record-dot" /> Stop recording</> : <><Mic size={16} /> Answer with voice</>}
-                </button>
-                <button className="submit-btn" onClick={submitAnswer} disabled={!answer.trim() || busy}>{busy ? <LoaderCircle className="spin" size={16} /> : <>Send answer <ChevronRight size={16} /></>}</button>
+              <p className="question-hint"><AudioLines size={14} /> {busy ? 'Please wait while I prepare the next question.' : listening ? 'I’m listening. Take your time and speak naturally.' : 'Your microphone will activate automatically after the question.'}</p>
+              <div className="voice-answer-status">
+                <span className={listening ? 'record-dot active' : 'voice-ready-dot'} />
+                <span>{busy ? 'Preparing your next question…' : listening ? 'Listening to your answer' : 'Waiting for the interviewer'}</span>
               </div>
-              {!voiceSupported && <small className="muted">Voice transcription unavailable. Type your response instead.</small>}
+              {error && <p className="error-text">{error}</p>}
+              {!voiceSupported && <small className="muted">Please use a supported browser such as Chrome or Edge to complete this voice interview.</small>}
             </div>
           </div>
         </div>
         {error && <p className="error-text room-error">{error}</p>}
-        <div className="room-footer"><span><ShieldCheck size={14} /> Session is private</span><span>Take your time. There is no rush.</span></div>
+        <div className="room-footer"><span><ShieldCheck size={14} /> Session is private</span><span>Speak naturally. Your answer is submitted automatically.</span></div>
       </section>}
 
       {phase === 'done' && <section className="ready-layout done-layout">

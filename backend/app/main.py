@@ -1,4 +1,5 @@
 import logging
+from time import perf_counter
 
 import fitz
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -20,6 +21,7 @@ from app.services.interview_sessions import (
 )
 
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logger = logging.getLogger(__name__)
 MAX_RESUME_SIZE_BYTES = settings.MAX_RESUME_SIZE_MB * 1024 * 1024
 
@@ -52,6 +54,23 @@ class StartInterviewRequest(BaseModel):
 
 class SubmitAnswerRequest(BaseModel):
     answer: str = Field(min_length=1, max_length=settings.CHAT_MAX_CHARS)
+
+
+@app.on_event("startup")
+async def log_startup_diagnostics():
+    logger.info("[STARTUP] API started")
+    logger.info(
+        "[STARTUP] Ollama base_url=%s model=%s reasoning=%s num_predict=%s",
+        settings.OLLAMA_BASE_URL, settings.OLLAMA_MODEL,
+        settings.LLM_REASONING, settings.LLM_NUM_PREDICT,
+    )
+    try:
+        graphs = get_interview_chain_graphs()
+        for graph_name, mermaid in graphs.items():
+            logger.info("[CHAIN_GRAPH:%s]\n%s", graph_name, mermaid)
+        logger.info("[STARTUP] Printed %d LangChain graphs to backend console", len(graphs))
+    except Exception:
+        logger.exception("[STARTUP] Could not build LangChain graph diagnostics")
 
 
 @app.get("/")
@@ -130,10 +149,17 @@ async def generate_interview(request: GenerateInterviewRequest):
 @app.post("/api/v1/interviews/start")
 async def start_interview(request: StartInterviewRequest):
     """Create an interview session and return its first question."""
+    started = perf_counter()
+    logger.info("[API] POST /interviews/start received")
     try:
-        return await start_interview_session(request.candidate_profile)
+        result = await start_interview_session(request.candidate_profile)
+        logger.info(
+            "[API] POST /interviews/start completed session_id=%s elapsed=%.2fs",
+            result.get("session_id"), perf_counter() - started,
+        )
+        return result
     except Exception:
-        logger.exception("Could not start interview session")
+        logger.exception("[API] POST /interviews/start failed after %.2fs", perf_counter() - started)
         raise HTTPException(
             status_code=503,
             detail="Could not start the interview. Check that Ollama is running and try again.",
@@ -143,8 +169,14 @@ async def start_interview(request: StartInterviewRequest):
 @app.post("/api/v1/interviews/{session_id}/answer")
 async def submit_interview_answer(session_id: str, request: SubmitAnswerRequest):
     """Evaluate the current answer, optionally ask one follow-up, then advance."""
+    started = perf_counter()
+    logger.info("[API] POST /interviews/%s/answer received", session_id)
     try:
         result = await answer_interview_question(session_id, request.answer.strip())
+        logger.info(
+            "[API] POST /interviews/%s/answer completed status=%s elapsed=%.2fs",
+            session_id, result.get("status"), perf_counter() - started,
+        )
         return result
     except KeyError:
         raise HTTPException(status_code=404, detail="Interview session not found or expired.")

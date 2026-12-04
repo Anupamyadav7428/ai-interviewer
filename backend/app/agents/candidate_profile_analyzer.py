@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from enum import Enum
 
+from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
@@ -57,6 +58,9 @@ class CandidateProfile(BaseModel):
     profile_summary: str = ""
     experience_band: ExperienceBand = ExperienceBand.FRESHER
     interview_focus: list[str] = Field(default_factory=list)
+
+
+_profile_parser = PydanticOutputParser(pydantic_object=CandidateProfile)
 
 
 def classify_experience(years: float) -> ExperienceBand:
@@ -174,19 +178,16 @@ Experience rules:
 Before returning, verify that each resume section has been represented:
 Professional Summary, Technical Skills, Professional Experience, Projects,
 Education, and Achievements. The final structured profile must contain the
-details from all sections, not merely a short summary.""",
+details from all sections, not merely a short summary.
+
+{format_instructions}""",
         ),
         (
             "human",
             "Analyze this resume and return the structured candidate profile.\n\nResume:\n{resume_text}",
         ),
     ]
-)
-
-_structured_profile_llm = llm.with_structured_output(
-    CandidateProfile,
-    method="json_mode",
-)
+).partial(format_instructions=_profile_parser.get_format_instructions())
 
 
 async def analyze_candidate_profile(resume_text: str) -> CandidateProfile:
@@ -197,7 +198,7 @@ async def analyze_candidate_profile(resume_text: str) -> CandidateProfile:
     if len(cleaned_text) > 30000:
         cleaned_text = cleaned_text[:30000]
 
-    chain = _profile_prompt | _structured_profile_llm
+    chain = _profile_prompt | llm | _profile_parser
     profile = await chain.ainvoke({"resume_text": cleaned_text})
 
     # Always derive the experience band from the numeric estimate rather than

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import closing
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,7 @@ def _connect() -> sqlite3.Connection:
 def get_cached_profile(file_sha256: str) -> dict[str, Any] | None:
     """Return the cached profile for an exact file hash, if present."""
     try:
-        with _connect() as connection:
+        with closing(_connect()) as connection:
             row = connection.execute(
                 """
                 SELECT profile_json
@@ -58,8 +59,9 @@ def get_cached_profile(file_sha256: str) -> dict[str, Any] | None:
 def cache_profile(file_sha256: str, profile: dict[str, Any]) -> None:
     """Persist a profile against its PDF digest without storing the PDF."""
     try:
-        with _connect() as connection:
-            connection.execute(
+        with closing(_connect()) as connection:
+            with connection:
+                connection.execute(
                 """
                 INSERT INTO resume_profiles (file_sha256, cache_version, profile_json)
                 VALUES (?, ?, ?)
@@ -67,12 +69,12 @@ def cache_profile(file_sha256: str, profile: dict[str, Any]) -> None:
                 DO UPDATE SET profile_json = excluded.profile_json,
                               created_at = CURRENT_TIMESTAMP
                 """,
-                (
-                    file_sha256,
-                    _CACHE_VERSION,
-                    json.dumps(profile, ensure_ascii=False),
-                ),
-            )
+                    (
+                        file_sha256,
+                        _CACHE_VERSION,
+                        json.dumps(profile, ensure_ascii=False),
+                    ),
+                )
     except (OSError, sqlite3.Error, TypeError, ValueError):
         # Cache failures should not turn a successful analysis into an API failure.
         logger.exception("[RESUME_CACHE] Could not save analyzed profile")

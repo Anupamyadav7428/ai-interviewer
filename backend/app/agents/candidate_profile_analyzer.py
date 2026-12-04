@@ -7,6 +7,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
 from app.ai.llm import llm
+from app.core.config import settings
 
 
 class ExperienceBand(str, Enum):
@@ -195,8 +196,8 @@ async def analyze_candidate_profile(resume_text: str) -> CandidateProfile:
     cleaned_text = resume_text.strip()
     if not cleaned_text:
         raise ValueError("Resume text cannot be empty.")
-    if len(cleaned_text) > 30000:
-        cleaned_text = cleaned_text[:30000]
+    if len(cleaned_text) > settings.MAX_RESUME_TEXT_CHARS:
+        cleaned_text = cleaned_text[:settings.MAX_RESUME_TEXT_CHARS]
 
     chain = _profile_prompt | llm | _profile_parser
     profile = await chain.ainvoke({"resume_text": cleaned_text})

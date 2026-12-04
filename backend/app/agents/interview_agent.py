@@ -5,12 +5,17 @@ from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field, model_validator
 
 from app.ai.llm import llm
+from app.core.config import settings
 from app.agents.candidate_profile_analyzer import CandidateProfile
 from app.agents.question_generator import get_question_generation_chain_graphs
 
 
 class AnswerEvaluation(BaseModel):
-    score: int = Field(ge=1, le=5, description="Answer quality from 1 (poor) to 5 (excellent)")
+    score: int = Field(
+        ge=settings.ANSWER_SCORE_MIN,
+        le=settings.ANSWER_SCORE_MAX,
+        description="Answer quality on the configured 1-to-10 scale",
+    )
     feedback: str = Field(min_length=5, description="Short, constructive feedback")
     strengths: list[str] = Field(default_factory=list, max_length=4)
     improvements: list[str] = Field(default_factory=list, max_length=4)
@@ -36,7 +41,7 @@ _evaluation_prompt = ChatPromptTemplate.from_messages(
 Evaluate only the answer to the current question, using the candidate profile as context.
 
 Rules:
-- Score from 1 (incorrect or missing) to 5 (clear and correct).
+- Score from {score_min} (incorrect or missing) to {score_max} (excellent).
 - Be fair to entry-level candidates. Do not expect advanced knowledge.
 - Do not reward or penalize accent, grammar, answer length, or confidence.
 - Consider whether the answer demonstrates the concept, practical understanding,
@@ -68,7 +73,11 @@ Allow a follow-up: {allow_follow_up}
 Evaluate this answer.""",
         ),
     ]
-).partial(format_instructions=_evaluation_parser.get_format_instructions())
+).partial(
+    format_instructions=_evaluation_parser.get_format_instructions(),
+    score_min=settings.ANSWER_SCORE_MIN,
+    score_max=settings.ANSWER_SCORE_MAX,
+)
 
 answer_evaluation_chain = _evaluation_prompt | llm | _evaluation_parser
 

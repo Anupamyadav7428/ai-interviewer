@@ -3,6 +3,8 @@ import re
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
+from app.core.config import settings
+
 
 SECTIONS = [
     "summary", "objective", "profile", "experience", "work experience",
@@ -11,21 +13,21 @@ SECTIONS = [
 ]
 
 HEADING_RE = re.compile(
-    r"^\s*(" + "|".join(
+    r"^\\s*(" + "|".join(
         re.escape(section) for section in sorted(SECTIONS, key=len, reverse=True)
-    ) + r")\s*:?\s*$",
+    ) + r")\\s*:?\\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
 
 _fallback = RecursiveCharacterTextSplitter(
-    chunk_size=600,
-    chunk_overlap=80,
-    separators=["\n\n", "\n", "• ", "- ", ". ", " "],
+    chunk_size=settings.RAG_CHUNK_SIZE,
+    chunk_overlap=settings.RAG_CHUNK_OVERLAP,
+    separators=["\\n\\n", "\\n", "• ", "- ", ". ", " "],
 )
 
 
 def split_resume(text: str, source: str = "resume") -> list[Document]:
-    """Split resume text by recognized section headings, then by size."""
+    """Split resume text by recognized section headings, then by configured size."""
     if not text or not text.strip():
         return []
 
@@ -58,7 +60,7 @@ def split_resume(text: str, source: str = "resume") -> list[Document]:
         for chunk in _fallback.split_text(body):
             docs.append(
                 Document(
-                    page_content=f"{section.title()}:\n{chunk}",
+                    page_content=f"{section.title()}:\\n{chunk}",
                     metadata={"source": source, "section": section},
                 )
             )

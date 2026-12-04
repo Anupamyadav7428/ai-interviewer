@@ -350,14 +350,14 @@ function App() {
           </div>
         </div>
         {error && <p className="error-text room-error">{error}</p>}
-        <div className="room-footer"><span><ShieldCheck size={14} /> Session is private</span><span>Speak naturally. Your spoken answer is transcribed and submitted automatically.</span></div>
+        <div className="room-footer"><span><ShieldCheck size={14} /> Live audio/video connection</span><span>Speak naturally. Your spoken answer is transcribed and submitted automatically.</span></div>
       </section>}
 
       {phase === 'done' && <section className="ready-layout done-layout">
         <div className="ready-icon"><BadgeCheck size={30} /></div><div className="eyebrow">INTERVIEW COMPLETE</div>
         <h1>Well done, <span className="gradient-text">{candidateName.split(' ')[0]}.</span></h1>
         <p className="muted ready-description">You've completed your AI interview. Here's a snapshot of your session.</p>
-        <div className="glass-card result-card"><span className="section-label">SESSION COMPLETE</span><h2 style={{fontFamily:'Manrope', margin:'16px 0 8px'}}>Thank you for speaking with us.</h2><p className="muted">Your interview has been recorded. The hiring team can review your responses.</p></div>
+        <div className="glass-card result-card"><span className="section-label">SESSION COMPLETE</span><h2 style={{fontFamily:'Manrope', margin:'16px 0 8px'}}>Thank you for speaking with us.</h2><p className="muted">Your responses have been evaluated for this interview session.</p></div>
         <button className="primary-btn start-btn" onClick={restart}>Back to home <ArrowRight size={17} /></button>
       </section>}
 

@@ -9,26 +9,45 @@ from app.core.config import settings
 
 TOKEN_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/auth_tokens"
 
+LIVE_SYSTEM_INSTRUCTION = (
+    "You are VoxHire, a professional and friendly human-style interviewer. "
+    "The application controls the interview question sequence. Follow the exact question text sent by the application. "
+    "When the application sends a message beginning with ASK_QUESTION, speak the supplied question naturally and exactly once, then stop and wait. "
+    "When the candidate answers, give only a short neutral acknowledgement such as Thank you or I understand. "
+    "Do not evaluate, score, critique, coach, or ask follow-up questions. "
+    "Never invent, skip, reorder, or add interview questions. Never answer your own questions. "
+    "Use clear, natural English with a calm professional tone. Keep acknowledgements brief. "
+    "Candidate camera frames are visual context only. Do not infer protected traits or make hiring decisions from appearance."
+)
+
 
 async def create_ephemeral_live_token() -> str:
-    """Provision a short-lived token constrained to this app's Live model."""
+    """Provision a short-lived token constrained to the exact browser Live setup."""
     now = datetime.now(timezone.utc)
     payload = {
         "uses": 1,
         "expireTime": (now + timedelta(minutes=30)).isoformat().replace("+00:00", "Z"),
         "newSessionExpireTime": (now + timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
-        "bidiGenerateContentSetup": {
+        "liveConnectConstraints": {
             "model": f"models/{settings.GEMINI_LIVE_MODEL}",
-            "sessionResumption": {},
-            "generationConfig": {
+            "config": {
                 "responseModalities": ["AUDIO"],
-                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Puck"}}},
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {"voiceName": "Puck"}
+                    }
+                },
+                "inputAudioTranscription": {},
+                "outputAudioTranscription": {},
+                "contextWindowCompression": {"slidingWindow": {}},
+                "sessionResumption": {},
+                "systemInstruction": {
+                    "parts": [{"text": LIVE_SYSTEM_INSTRUCTION}]
+                },
             },
-            "contextWindowCompression": {"slidingWindow": {}},
-            "inputAudioTranscription": {},
-            "outputAudioTranscription": {},
         },
     }
+
     async with httpx.AsyncClient(timeout=20.0) as client:
         response = await client.post(
             TOKEN_ENDPOINT,

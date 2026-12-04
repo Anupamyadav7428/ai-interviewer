@@ -214,7 +214,12 @@ export function connectGeminiLive({ token, model, mediaStream, videoElement, onS
               onTurnComplete?.(completedTranscript);
             }
           }
-          if (message.error) onError?.(message.error.message || 'Gemini Live returned an error.');
+          if (message.error) {
+            const detail = message.error.message || JSON.stringify(message.error);
+            console.error('[Gemini Live] Server rejected the session setup:', message.error);
+            if (!resolved) reject(new Error('Gemini Live setup rejected: ' + detail));
+            onError?.(detail);
+          }
         } catch (error) {
           onError?.(error.message || 'Could not process a Gemini Live message.');
         }
@@ -227,6 +232,13 @@ export function connectGeminiLive({ token, model, mediaStream, videoElement, onS
       };
 
       ws.onclose = event => {
+        console.error('[Gemini Live] WebSocket closed', {
+          code: event.code,
+          reason: event.reason,
+          wasClean: event.wasClean,
+          model,
+          readyState: ws.readyState,
+        });
         if (closed || socket !== ws) return;
         if ((reconnectRequested || event.code !== 1000) && sessionHandle && reconnectAttempts < 2) {
           reconnectRequested = false;
@@ -234,7 +246,10 @@ export function connectGeminiLive({ token, model, mediaStream, videoElement, onS
           connectSocket(sessionHandle);
           return;
         }
-        if (!resolved) reject(new Error('Gemini Live disconnected before the session was ready (code ' + event.code + ').'));
+        if (!resolved) reject(new Error(
+          'Gemini Live disconnected before the session was ready (code ' +
+          event.code + (event.reason ? ', reason: ' + event.reason : '') + ').'
+        ));
         else if (event.code !== 1000 || reconnectRequested) onError?.('Gemini Live disconnected and could not restore the session. Please restart the interview.');
       };
     };

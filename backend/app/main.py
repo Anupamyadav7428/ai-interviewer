@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from time import perf_counter
 
@@ -16,6 +17,7 @@ from app.agents.question_generator import generate_interview_questions
 from app.ai.llm import generate_response
 from app.core.config import settings
 from app.services.gemini_live import create_ephemeral_live_token
+from app.services.resume_cache import cache_profile, get_cached_profile
 from app.services.interview_sessions import (
     answer_interview_question,
     start_interview_session,
@@ -86,7 +88,7 @@ async def health():
 
 @app.post("/api/v1/candidates/analyze")
 async def analyze_resume(file: UploadFile = File(...)):
-    """Upload a PDF resume and return its structured candidate profile."""
+    """Return a cached profile for an identical PDF, otherwise analyze and cache it."""
     filename = (file.filename or "").lower()
     if not filename.endswith(".pdf"):
         raise HTTPException(status_code=415, detail="Please upload a PDF resume.")
@@ -100,6 +102,22 @@ async def analyze_resume(file: UploadFile = File(...)):
     if not pdf_bytes:
         raise HTTPException(status_code=400, detail="The uploaded file is empty.")
 
+    # Hash the original PDF bytes so an exact re-upload can be recognized
+    # before PDF extraction or any LLM call is performed.
+    file_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+    cached_data = get_cached_profile(file_sha256)
+    if cached_data is not None:
+        logger.info("[RESUME_CACHE] HIT sha256=%s", file_sha256)
+        profile = CandidateProfile.model_validate(cached_data)
+        return {
+            "success": True,
+            "candidate_profile": profile.model_dump(mode="json"),
+            "interview_strategy": get_interview_strategy(profile),
+            "cached": True,
+            "message": "Identical resume found. Reused the previously analyzed profile.",
+        }
+
+    logger.info("[RESUME_CACHE] MISS sha256=%s; extracting and analyzing resume", file_sha256)
     try:
         with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf:
             resume_text = "\n".join(page.get_text() for page in pdf)
@@ -115,10 +133,14 @@ async def analyze_resume(file: UploadFile = File(...)):
 
     try:
         profile = await analyze_candidate_profile(resume_text)
+        profile_data = profile.model_dump(mode="json")
+        cache_profile(file_sha256, profile_data)
         return {
             "success": True,
-            "candidate_profile": profile.model_dump(mode="json"),
+            "candidate_profile": profile_data,
             "interview_strategy": get_interview_strategy(profile),
+            "cached": False,
+            "message": "Resume analyzed successfully.",
         }
     except Exception:
         logger.exception("Candidate profile analysis failed")
@@ -126,7 +148,6 @@ async def analyze_resume(file: UploadFile = File(...)):
             status_code=503,
             detail="Resume analysis failed. Check that Ollama is running and the configured model is available.",
         )
-
 
 @app.post("/api/v1/live/token")
 async def create_live_token():

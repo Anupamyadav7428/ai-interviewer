@@ -66,7 +66,7 @@ async def analyze_resume(file: UploadFile = File(...)):
 
     try:
         with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf:
-            resume_text = "\\n".join(page.get_text() for page in pdf)
+            resume_text = "\n".join(page.get_text() for page in pdf)
     except Exception:
         logger.exception("Could not read uploaded resume PDF")
         raise HTTPException(status_code=422, detail="The uploaded PDF could not be read.")

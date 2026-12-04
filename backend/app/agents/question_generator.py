@@ -215,7 +215,10 @@ async def generate_interview_questions(
 
     technical_chain = _technical_batch_prompt | llm | _technical_batch_parser
     technical_questions: list[TechnicalQuestion] = []
-    for batch_number in range(1, 4):
+    for batch_number in range(
+        1,
+        (settings.INTERVIEW_TECH_QUESTION_COUNT // settings.INTERVIEW_TECH_BATCH_SIZE) + 1,
+    ):
         previous_questions = [
             question.question for question in technical_questions
         ]
@@ -241,11 +244,11 @@ async def generate_interview_questions(
 
 
 def get_question_generation_chain_graphs() -> dict[str, str]:
-    \"\"\"Return Mermaid graphs for the HR, technical, and follow-up LCEL chains.\"\"\"
+    """Return Mermaid graphs for the HR, technical, and follow-up LCEL chains."""
     return {
-        \"hr_question_generation\": (_hr_batch_prompt | llm | _hr_batch_parser).get_graph().draw_mermaid(),
-        \"technical_question_generation\": (_technical_batch_prompt | llm | _technical_batch_parser).get_graph().draw_mermaid(),
-        \"adaptive_follow_up\": (_follow_up_prompt | llm | _follow_up_parser).get_graph().draw_mermaid(),
+        "hr_question_generation": (_hr_batch_prompt | llm | _hr_batch_parser).get_graph().draw_mermaid(),
+        "technical_question_generation": (_technical_batch_prompt | llm | _technical_batch_parser).get_graph().draw_mermaid(),
+        "adaptive_follow_up": (_follow_up_prompt | llm | _follow_up_parser).get_graph().draw_mermaid(),
     }
 
 

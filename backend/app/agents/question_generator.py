@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import logging
+from time import perf_counter
 from typing import Literal
 
 from langchain_core.output_parsers import PydanticOutputParser
@@ -14,6 +16,8 @@ from app.agents.candidate_profile_analyzer import (
     get_interview_strategy,
 )
 
+
+logger = logging.getLogger(__name__)
 
 Difficulty = Literal["easy", "medium"]
 
@@ -210,37 +214,62 @@ async def generate_interview_questions(
     strategy_json = json.dumps(strategy, ensure_ascii=False)
 
     # Keep each response small so local models can complete valid structured JSON.
+    total_started = perf_counter()
+    logger.info(
+        "[QUESTION_GENERATION] START model=%s hr_count=%s tech_count=%s batch_size=%s",
+        settings.OLLAMA_MODEL,
+        settings.INTERVIEW_HR_QUESTION_COUNT,
+        settings.INTERVIEW_TECH_QUESTION_COUNT,
+        settings.INTERVIEW_TECH_BATCH_SIZE,
+    )
+
     hr_chain = _hr_batch_prompt | llm | _hr_batch_parser
+    stage_started = perf_counter()
+    logger.info("[QUESTION_GENERATION] STAGE 1/4: generating HR questions")
     hr_batch = await hr_chain.ainvoke({"profile_json": profile_json})
+    logger.info(
+        "[QUESTION_GENERATION] STAGE 1/4 COMPLETE: HR questions=%d elapsed=%.2fs",
+        len(hr_batch.hr_questions), perf_counter() - stage_started,
+    )
 
     technical_chain = _technical_batch_prompt | llm | _technical_batch_parser
     technical_questions: list[TechnicalQuestion] = []
-    for batch_number in range(
-        1,
-        (settings.INTERVIEW_TECH_QUESTION_COUNT // settings.INTERVIEW_TECH_BATCH_SIZE) + 1,
-    ):
-        previous_questions = [
-            question.question for question in technical_questions
-        ]
+    batch_count = (
+        settings.INTERVIEW_TECH_QUESTION_COUNT // settings.INTERVIEW_TECH_BATCH_SIZE
+    )
+    for batch_number in range(1, batch_count + 1):
+        previous_questions = [question.question for question in technical_questions]
+        stage_started = perf_counter()
+        logger.info(
+            "[QUESTION_GENERATION] STAGE %d/%d: generating technical batch %d/%d",
+            batch_number + 1, batch_count + 1, batch_number, batch_count,
+        )
         batch = await technical_chain.ainvoke(
             {
                 "profile_json": profile_json,
                 "strategy_json": strategy_json,
                 "batch_number": batch_number,
-                "previous_questions": json.dumps(
-                    previous_questions,
-                    ensure_ascii=False,
-                ),
+                "previous_questions": json.dumps(previous_questions, ensure_ascii=False),
             }
         )
         technical_questions.extend(batch.technical_questions)
+        logger.info(
+            "[QUESTION_GENERATION] TECHNICAL BATCH %d/%d COMPLETE: batch_questions=%d total=%d elapsed=%.2fs",
+            batch_number, batch_count, len(batch.technical_questions),
+            len(technical_questions), perf_counter() - stage_started,
+        )
 
     # Final validation still enforces exact counts and catches duplicates
     # across separate LLM calls, not just within an individual batch.
-    return InterviewQuestionSet(
+    result = InterviewQuestionSet(
         hr_questions=hr_batch.hr_questions,
         technical_questions=technical_questions,
     )
+    logger.info(
+        "[QUESTION_GENERATION] COMPLETE: total_questions=%d elapsed=%.2fs",
+        len(result.as_ordered_list()), perf_counter() - total_started,
+    )
+    return result
 
 
 def get_question_generation_chain_graphs() -> dict[str, str]:

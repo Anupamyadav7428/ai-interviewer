@@ -170,11 +170,11 @@ question=null. Never introduce technologies not supported by the profile.""",
 
 _structured_question_llm = llm.with_structured_output(
     InterviewQuestionSet,
-    method="json_schema",
+    method="json_mode",
 )
 _structured_follow_up_llm = llm.with_structured_output(
     FollowUpDecision,
-    method="json_schema",
+    method="json_mode",
 )
 
 

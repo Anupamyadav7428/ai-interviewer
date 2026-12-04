@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { connectGeminiLive } from './lib/geminiLive';
 import {
   ArrowRight, AudioLines, BadgeCheck, BrainCircuit, Camera, CameraOff,
   Check, ChevronRight, CircleHelp, Clock3, FileText, Headphones,
@@ -56,31 +57,50 @@ function App() {
   const spokenQuestionRef = useRef('');
   const transcriptRef = useRef('');
   const submittingRef = useRef(false);
-
-  const stopListening = useCallback(() => {
-    try { recognitionRef.current?.stop(); } catch { /* already stopped */ }
-    setListening(false);
-  }, []);
+  const liveSessionRef = useRef(null);
+  const sessionRef = useRef(null);
+  const questionRef = useRef(null);
 
   const stopCamera = useCallback(() => {
-    streamRef.current?.getTracks().forEach(track => track.stop());
-    streamRef.current = null;
+    const stream = streamRef.current;
+    if (stream) {
+      stream.getVideoTracks().forEach(track => {
+        track.stop();
+        stream.removeTrack(track);
+      });
+    }
     if (videoRef.current) videoRef.current.srcObject = null;
     setCameraOn(false);
   }, []);
 
-  useEffect(() => () => {
+  const stopLiveSession = useCallback(() => {
+    liveSessionRef.current?.close();
+    liveSessionRef.current = null;
     streamRef.current?.getTracks().forEach(track => track.stop());
-    try { recognitionRef.current?.stop(); } catch { /* no-op */ }
-    window.speechSynthesis?.cancel();
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCameraOn(false);
+    setListening(false);
+  }, []);
+
+  useEffect(() => () => {
+    liveSessionRef.current?.close();
+    streamRef.current?.getTracks().forEach(track => track.stop());
   }, []);
 
   const enableCamera = async () => {
     setCameraError('');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      streamRef.current = stream;
-      if (videoRef.current) videoRef.current.srcObject = stream;
+      const cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 640, height: 480 },
+        audio: false,
+      });
+      if (streamRef.current) {
+        cameraStream.getVideoTracks().forEach(track => streamRef.current.addTrack(track));
+      } else {
+        streamRef.current = cameraStream;
+      }
+      if (videoRef.current) videoRef.current.srcObject = streamRef.current;
       setCameraOn(true);
     } catch {
       setCameraError('Camera access was blocked. Allow camera permission in your browser settings.');
@@ -103,138 +123,112 @@ function App() {
 
   const beginInterview = async () => {
     if (!profile) return;
-    console.info('[INTERVIEW] Stage 1/3: requesting question generation');
     setStageMessage('Generating 3 HR and 15 technical questions...');
     setBusy(true); setError('');
     try {
       const result = await api('/api/v1/interviews/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ candidate_profile: profile })
+        body: JSON.stringify({ candidate_profile: profile }),
       });
-      console.info('[INTERVIEW] Stage 2/3: session created', result.session_id);
-      setStageMessage('Interview session created. Preparing camera and voice...');
+      sessionRef.current = result.session_id;
+      questionRef.current = result.current_question;
       setSession(result.session_id);
       setQuestion(result.current_question);
       setProgress(result.progress);
       setEvaluation(null);
       setAnswer('');
       setPhase('interview');
-      await enableCamera();
-      console.info('[INTERVIEW] Stage 3/3: interview room ready');
-      setStageMessage('Interview room ready');
+      setStageMessage('Creating secure Gemini Live credentials...');
+
+      const tokenData = await api('/api/v1/live/token', { method: 'POST' });
+      setStageMessage('Requesting camera and microphone access...');
+      let media;
+      try {
+        media = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: { width: 640, height: 480, frameRate: 24 },
+        });
+      } catch (mediaError) {
+        console.warn('[GEMINI_LIVE] Camera + microphone permission failed; trying microphone only', mediaError);
+        setCameraError('Camera access is unavailable. The interview will continue with audio only.');
+        media = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: false,
+        });
+      }
+      streamRef.current = media;
+      setCameraOn(media.getVideoTracks().some(track => track.readyState === 'live'));
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (videoRef.current) videoRef.current.srcObject = media;
+
+      const live = await connectGeminiLive({
+        token: tokenData.token,
+        model: tokenData.model,
+        mediaStream: media,
+        videoElement: videoRef.current,
+        onStatus: message => setStageMessage(message),
+        onTranscript: transcript => setAnswer(transcript),
+        onTurnComplete: transcript => {
+          setListening(false);
+          if (transcript && transcript.trim()) submitAnswer(transcript);
+        },
+        onError: message => {
+          console.error('[GEMINI_LIVE]', message);
+          setError(message);
+          setListening(false);
+        },
+      });
+      liveSessionRef.current = live;
+      live.muteOutput(muted);
+      setListening(true);
+      setStageMessage('Live interview connected');
+      live.sendText('ASK_QUESTION: Ask the candidate this exact question once, with natural professional delivery: ' + result.current_question.question);
+      console.info('[GEMINI_LIVE] Connected model=', tokenData.model, 'session=', result.session_id);
     } catch (err) {
       console.error('[INTERVIEW] Start failed:', err);
+      stopLiveSession();
       setError(err.message);
       setStageMessage('Interview setup failed');
     } finally { setBusy(false); }
   };
 
-  function startVoiceAnswer() {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setVoiceSupported(false);
-      setError('Voice recognition is not supported in this browser. Please use the latest Chrome or Edge.');
-      return;
-    }
-    if (busy || submittingRef.current) return;
-    transcriptRef.current = '';
-    setAnswer('');
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'en-IN';
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    recognition.onstart = () => { console.info('[VOICE] Candidate microphone active'); setListening(true); };
-    recognition.onresult = event => {
-      const spoken = Array.from(event.results).map(result => result[0]?.transcript || '').join(' ').trim();
-      transcriptRef.current = spoken;
-      setAnswer(spoken);
-      console.info('[VOICE] Candidate response captured', { characters: spoken.length });
-    };
-    recognition.onerror = event => {
-      console.error('[VOICE] Recognition error:', event.error);
-      setListening(false);
-      if (event.error !== 'no-speech' && event.error !== 'aborted') setError('We could not hear you clearly. Please check microphone permission and try again.');
-    };
-    recognition.onend = () => {
-      setListening(false);
-      const spoken = transcriptRef.current.trim();
-      if (spoken && !submittingRef.current) submitAnswer(spoken);
-      else if (!spoken) console.info('[VOICE] No answer detected; waiting for the next attempt');
-    };
-    recognitionRef.current = recognition;
-    try { recognition.start(); }
-    catch (err) { console.error('[VOICE] Could not start recognition:', err); setListening(false); setError('Could not activate the microphone. Check browser permissions.'); }
-  }
-
-  useEffect(() => {
-    if (phase !== 'interview' || !question) return;
-    if (muted) {
-      window.speechSynthesis?.cancel();
-      spokenQuestionRef.current = '';
-      return;
-    }
-    const key = question.id || question.question;
-    if (spokenQuestionRef.current === key) return;
-    spokenQuestionRef.current = key;
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const voices = window.speechSynthesis.getVoices();
-      const preferredVoice = voices.find(voice => /Google|Microsoft.*(Natural|Online|Neural)/i.test(voice.name) && /en-IN|en-US|en-GB/i.test(voice.lang))
-        || voices.find(voice => /en-IN/i.test(voice.lang))
-        || voices.find(voice => /en-US|en-GB/i.test(voice.lang))
-        || voices[0];
-      console.info('[VOICE] Available browser voices:', voices.map(voice => ({ name: voice.name, lang: voice.lang, default: voice.default })));
-      console.info('[VOICE] Speaking question:', { question: question.question, selectedVoice: preferredVoice?.name, language: preferredVoice?.lang });
-      const utterance = new SpeechSynthesisUtterance(question.question);
-      if (preferredVoice) utterance.voice = preferredVoice;
-      utterance.lang = preferredVoice?.lang || 'en-IN';
-      utterance.rate = 0.92;
-      utterance.pitch = 0.98;
-      utterance.volume = 1;
-      utterance.onstart = () => console.info('[VOICE] Playback started');
-      utterance.onend = () => {
-        console.info('[VOICE] Playback finished; activating candidate microphone');
-        window.setTimeout(() => startVoiceAnswer(), 350);
-      };
-      utterance.onerror = event => console.error('[VOICE] Playback error:', event.error);
-      window.speechSynthesis.speak(utterance);
-    } else {
-      console.warn('[VOICE] Speech synthesis is unavailable in this browser');
-    }
-  }, [phase, question, muted]);
-
-  async function submitAnswer(spokenAnswer = transcriptRef.current) {
-    const finalAnswer = spokenAnswer.trim();
-    if (!finalAnswer || !session || submittingRef.current) return;
+  async function submitAnswer(spokenAnswer) {
+    const finalAnswer = (spokenAnswer || '').trim();
+    const activeSession = sessionRef.current;
+    if (!finalAnswer || !activeSession || submittingRef.current) return;
     submittingRef.current = true;
-    stopListening(); setBusy(true); setError('');
-    console.info('[INTERVIEW] Submitting voice answer', { question: question?.id, characters: finalAnswer.length });
+    setBusy(true); setListening(false); setError('');
+    console.info('[INTERVIEW] Submitting Gemini transcript', {
+      question: questionRef.current?.id,
+      characters: finalAnswer.length,
+    });
     try {
-      const result = await api(`/api/v1/interviews/${session}/answer`, {
+      const result = await api('/api/v1/interviews/' + activeSession + '/answer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ answer: finalAnswer })
+        body: JSON.stringify({ answer: finalAnswer }),
       });
       setProgress(result.progress || progress);
       setAnswer('');
-      transcriptRef.current = '';
       setEvaluation(null);
       if (result.status === 'completed') {
         setSummary(result.interview_summary);
+        questionRef.current = null;
         setQuestion(null);
         setPhase('done');
-        stopCamera();
-        const closing = new SpeechSynthesisUtterance('Thank you for your time today. That brings our interview to a close. We appreciate your interest, and wish you all the best.');
-        closing.rate = 0.92;
-        closing.pitch = 0.98;
-        window.speechSynthesis?.speak(closing);
+        stopLiveSession();
       } else {
+        questionRef.current = result.current_question;
         setQuestion(result.current_question);
+        liveSessionRef.current?.sendText(
+          'ASK_QUESTION: Ask the candidate this exact next interview question once, with natural professional delivery. Do not add any other question: ' +
+          result.current_question.question
+        );
+        setListening(true);
       }
     } catch (err) {
-      console.error('[INTERVIEW] Voice answer submission failed:', err);
+      console.error('[INTERVIEW] Transcript submission failed:', err);
       setError(err.message);
     } finally {
       submittingRef.current = false;
@@ -243,11 +237,13 @@ function App() {
   }
 
   const restart = () => {
-    stopCamera(); window.speechSynthesis?.cancel();
+    stopLiveSession();
+    sessionRef.current = null;
+    questionRef.current = null;
     setPhase('setup'); setFile(null); setProfile(null); setStrategy(null);
     setSession(null); setQuestion(null); setEvaluation(null); setSummary(null);
     setProgress({ current: 0, total: 18 }); setAnswer(''); setError('');
-    spokenQuestionRef.current = '';
+    setMuted(false);
   };
 
   const candidateName = profile?.name || profile?.candidate_name || 'Candidate';
@@ -308,7 +304,7 @@ function App() {
           <div className="interview-plan">
             <div><span className="plan-number">03</span><span><b>HR questions</b><small>Background, journey & goals</small></span></div>
             <div><span className="plan-number">15</span><span><b>Technical questions</b><small>Based on your skills & projects</small></span></div>
-            <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Adaptive conversation</b><small>One question at a time, with follow-ups</small></span></div>
+            <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Real-time video interview</b><small>Live voice and camera streaming</small></span></div>
           </div>
         </div>
         <button className="primary-btn start-btn" onClick={beginInterview} disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Preparing your interview...</> : <>Enter interview room <ArrowRight size={17} /></>}</button>
@@ -333,23 +329,23 @@ function App() {
             {cameraError && <p className="error-text">{cameraError}</p>}
             <div className="media-controls">
               <button className={cameraOn ? 'control-btn active' : 'control-btn'} onClick={cameraOn ? stopCamera : enableCamera} aria-label="Toggle camera">{cameraOn ? <Camera size={17} /> : <CameraOff size={17} />}</button>
-              <span className="control-caption">Your camera preview is visible only in this browser.</span>
+              <span className="control-caption">Camera frames are shared with Gemini Live during the interview.</span>
             </div>
           </div>
           <div className="right-column">
             <div className="glass-card interviewer-card">
               <div className="audio-orb-wrap"><div className="orb-ring ring-a" /><div className="orb-ring ring-b" /><div className="audio-orb"><AudioLines size={32} /></div><span className="orb-status"><span className="live-dot" /> {listening ? 'CANDIDATE SPEAKING' : busy ? 'THINKING' : 'INTERVIEWER'}</span></div>
-              <h3>Your interviewer</h3><p className="muted">Voice-only mode · Powered by AI</p>
+              <h3>Your interviewer</h3><p className="muted">Live audio + video · Gemini Live</p>
               <div className="sound-bars">{Array.from({ length: 25 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</div>
-              <div className="voice-actions"><button className="voice-action" onClick={() => { setMuted(!muted); if (!muted) window.speechSynthesis?.cancel(); }}><span>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</span>{muted ? 'Unmute voice' : 'Mute interviewer'}</button><span className="voice-separator" /><span className="voice-action static"><Mic size={16} /> Voice answers only</span></div>
+              <div className="voice-actions"><button className="voice-action" onClick={() => { const next = !muted; setMuted(next); liveSessionRef.current?.muteOutput(next); }}><span>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</span>{muted ? 'Unmute voice' : 'Mute interviewer'}</button><span className="voice-separator" /><span className="voice-action static"><Mic size={16} /> Voice answers only</span></div>
             </div>
             <div className="glass-card question-card">
               <div className="question-top"><span className="section-label">CURRENT QUESTION</span><span className="question-category">{question?.category || 'INTERVIEW'}</span></div>
               <h3>{question?.question}</h3>
-              <p className="question-hint"><AudioLines size={14} /> {busy ? 'Please wait while I prepare the next question.' : listening ? 'I’m listening. Take your time and speak naturally.' : 'Your microphone will activate automatically after the question.'}</p>
+              <p className="question-hint"><AudioLines size={14} /> {busy ? 'Please wait while I prepare the next question.' : listening ? 'I’m listening. Take your time and speak naturally.' : 'Your microphone and camera stream continuously to the live interviewer.'}</p>
               <div className="voice-answer-status">
                 <span className={listening ? 'record-dot active' : 'voice-ready-dot'} />
-                <span>{busy ? 'Preparing your next question…' : listening ? 'Listening to your answer' : 'Waiting for the interviewer'}</span>
+                <span>{busy ? 'Preparing your next question…' : listening ? 'Listening to your answer' : 'Microphone live'}</span>
               </div>
               {error && <p className="error-text">{error}</p>}
               {!voiceSupported && <small className="muted">Please use a supported browser such as Chrome or Edge to complete this voice interview.</small>}
@@ -357,7 +353,7 @@ function App() {
           </div>
         </div>
         {error && <p className="error-text room-error">{error}</p>}
-        <div className="room-footer"><span><ShieldCheck size={14} /> Session is private</span><span>Speak naturally. Your answer is submitted automatically.</span></div>
+        <div className="room-footer"><span><ShieldCheck size={14} /> Session is private</span><span>Speak naturally. Your spoken answer is transcribed and submitted automatically.</span></div>
       </section>}
 
       {phase === 'done' && <section className="ready-layout done-layout">

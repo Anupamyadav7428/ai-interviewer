@@ -20,7 +20,11 @@ async def create_ephemeral_live_token() -> str:
         "bidiGenerateContentSetup": {
             "model": f"models/{settings.GEMINI_LIVE_MODEL}",
             "sessionResumption": {},
-            "generationConfig": {"responseModalities": ["AUDIO"]},
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Puck"}}},
+            },
+            "contextWindowCompression": {"slidingWindow": {}},
             "inputAudioTranscription": {},
             "outputAudioTranscription": {},
         },

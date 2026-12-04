@@ -15,6 +15,7 @@ from app.agents.interview_agent import get_interview_chain_graphs
 from app.agents.question_generator import generate_interview_questions
 from app.ai.llm import generate_response
 from app.core.config import settings
+from app.services.gemini_live import create_ephemeral_live_token
 from app.services.interview_sessions import (
     answer_interview_question,
     start_interview_session,
@@ -125,6 +126,19 @@ async def analyze_resume(file: UploadFile = File(...)):
             status_code=503,
             detail="Resume analysis failed. Check that Ollama is running and the configured model is available.",
         )
+
+
+@app.post("/api/v1/live/token")
+async def create_live_token():
+    """Create a short-lived, model-constrained token for the browser Live API session."""
+    if not settings.GEMINI_API_KEY:
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY is not configured in backend/.env.")
+    try:
+        token = await create_ephemeral_live_token()
+        return {"success": True, "token": token, "model": settings.GEMINI_LIVE_MODEL}
+    except Exception:
+        logger.exception("[GEMINI_LIVE] Could not create an ephemeral Live API token")
+        raise HTTPException(status_code=502, detail="Could not create Gemini Live credentials. Verify the API key and model access in Google AI Studio.")
 
 
 @app.post("/api/v1/interviews/generate")

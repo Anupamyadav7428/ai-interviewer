@@ -3,6 +3,8 @@ import re
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
+from app.core.config import settings
+
 
 SECTIONS = [
     "summary", "objective", "profile", "experience", "work experience",
@@ -18,14 +20,14 @@ HEADING_RE = re.compile(
 )
 
 _fallback = RecursiveCharacterTextSplitter(
-    chunk_size=600,
-    chunk_overlap=80,
+    chunk_size=settings.RAG_CHUNK_SIZE,
+    chunk_overlap=settings.RAG_CHUNK_OVERLAP,
     separators=["\n\n", "\n", "• ", "- ", ". ", " "],
 )
 
 
 def split_resume(text: str, source: str = "resume") -> list[Document]:
-    """Split resume text by recognized section headings, then by size."""
+    """Split resume text by recognized section headings, then by configured size."""
     if not text or not text.strip():
         return []
 

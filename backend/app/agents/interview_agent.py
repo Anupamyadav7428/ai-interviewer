@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.ai.llm import llm
 from app.agents.candidate_profile_analyzer import CandidateProfile
+from app.agents.question_generator import get_question_generation_chain_graphs
 
 
 class AnswerEvaluation(BaseModel):
@@ -96,5 +97,6 @@ async def evaluate_candidate_answer(
 def get_interview_chain_graphs() -> dict[str, str]:
     """Expose the real LangChain runnable graph for the answer-evaluation chain."""
     return {
+        **get_question_generation_chain_graphs(),
         "answer_evaluation": answer_evaluation_chain.get_graph().draw_mermaid(),
     }

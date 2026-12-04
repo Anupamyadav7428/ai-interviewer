@@ -137,17 +137,44 @@ _profile_prompt = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            """You are a careful resume parser for an AI interview platform.
-Extract only facts supported by the resume. Never invent missing names, dates,
-degrees, employers, skills, project details, or responsibilities. Use null or
-empty lists when information is absent.
+            """You are an accurate, detail-oriented resume data extraction system.
+Your primary task is to populate EVERY structured field from the resume, not
+to write only a summary. Read the entire resume, including headings and bullet
+points, before producing the profile.
 
-Count full-time professional experience separately from internships.
-Do not count internships, academic projects, or gaps as full-time experience.
-Avoid double-counting overlapping employment dates. If dates are unclear,
-use a conservative estimate and do not guess. Identify education, technical
-skills, tools/frameworks, work experience, internships, and projects.
-Keep the profile summary factual and concise.""",
+Extraction rules:
+- Extract the candidate's name from the resume header when present.
+- Populate education with degree, institution, graduation year, and field of
+  study whenever those details appear.
+- Populate each employment entry with role, company, start date, end date,
+  internship status, responsibilities, and technologies supported by the text.
+- Populate technical_skills with programming languages and core technical
+  concepts. Populate tools_and_frameworks with frameworks, libraries,
+  databases, cloud platforms, DevOps tools, and developer tools.
+- Populate every named project with its name, description, technologies,
+  and candidate contributions from the project bullets.
+- Include certifications and achievements in profile_summary or interview_focus
+  when relevant; do not discard them just because there is no dedicated field.
+- Do not use profile_summary as a substitute for structured fields.
+- Do not leave a field empty when the resume contains evidence for it.
+- Deduplicate skills, but preserve distinct technologies (for example,
+  JavaScript and TypeScript are separate).
+- Extract only facts supported by the resume. Never invent missing names,
+  dates, degrees, employers, skills, project details, or responsibilities.
+  Use null or empty lists only when the resume truly contains no evidence.
+
+Experience rules:
+- Count full-time professional experience separately from internships.
+- Do not count internships, academic projects, or gaps as full-time experience.
+- Avoid double-counting overlapping employment dates.
+- For month/year date ranges ending in Present, estimate duration through the
+  current month conservatively. If dates are unclear, do not guess.
+- Set internship_experience_months separately from professional experience.
+
+Before returning, verify that each resume section has been represented:
+Professional Summary, Technical Skills, Professional Experience, Projects,
+Education, and Achievements. The final structured profile must contain the
+details from all sections, not merely a short summary.""",
         ),
         (
             "human",

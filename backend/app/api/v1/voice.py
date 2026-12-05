@@ -69,7 +69,7 @@ async def speak_text(request: SpeakRequest):
 async def transcribe_audio(audio: UploadFile = File(...)):
     """Transcribe candidate audio; submit the returned text to the interview answer endpoint."""
     filename = audio.filename or "recording.webm"
-    content_type = (audio.content_type or "").lower()
+    content_type = (audio.content_type or "").lower().split(";", 1)[0].strip()
     allowed_content_types = {
         "audio/wav",
         "audio/x-wav",

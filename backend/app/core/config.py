@@ -7,12 +7,11 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     FRONTEND_URL: str = "http://localhost:5173"
 
-    # Gemini Live API (real-time interview audio)
+    # Gemini Live API (legacy real-time audio path; independent of local voice endpoints).
     GEMINI_API_KEY: str = ""
     GEMINI_LIVE_MODEL: str = "gemini-3.8-live"
 
     # Provider-agnostic LangChain chat model configuration.
-    # Switch provider/model here or through backend/.env without changing agent code.
     LLM_PROVIDER: str = "ollama"
     LLM_MODEL: str = "qwen3.5:4b"
     LLM_TEMPERATURE: float = 0.3
@@ -35,6 +34,14 @@ class Settings(BaseSettings):
     MAX_RESUME_SIZE_MB: int = 10
     MAX_RESUME_TEXT_CHARS: int = 30000
     CHAT_MAX_CHARS: int = 12000
+
+    # Local voice interview: Kokoro TTS and Faster-Whisper STT.
+    VOICE_MAX_AUDIO_SIZE_MB: int = 15
+    TTS_LANG_CODE: str = "a"
+    TTS_DEFAULT_VOICE: str = "af_heart"
+    STT_MODEL_SIZE: str = "base"
+    STT_DEVICE: str = "cpu"
+    STT_COMPUTE_TYPE: str = "int8"
 
     # Interview policy
     INTERVIEW_HR_QUESTION_COUNT: int = 3

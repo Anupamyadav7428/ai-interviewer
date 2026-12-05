@@ -42,12 +42,13 @@ def create_llm() -> BaseChatModel:
     if provider in {"google", "gemini"}:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        if not settings.GOOGLE_API_KEY:
-            raise ValueError("GOOGLE_API_KEY is required when LLM_PROVIDER=google.")
-        return ChatGoogleGenerativeAI(
-            **common,
-            google_api_key=settings.GOOGLE_API_KEY,
-        )
+        # The text model may reuse the Google key already configured for Gemini Live.
+        api_key = settings.GOOGLE_API_KEY or settings.GEMINI_API_KEY
+        if not api_key:
+            raise ValueError(
+                "GOOGLE_API_KEY or GEMINI_API_KEY is required when LLM_PROVIDER=google."
+            )
+        return ChatGoogleGenerativeAI(**common, google_api_key=api_key)
 
     if provider == "groq":
         from langchain_groq import ChatGroq

@@ -137,3 +137,8 @@ grandalf==0.8
 langchain-openai>=1.1,<2
 langchain-google-genai>=4,<5
 langchain-groq>=1,<2
+
+# Local voice interview models
+kokoro>=0.9.4,<1
+soundfile>=0.13,<1
+faster-whisper>=1.1,<2

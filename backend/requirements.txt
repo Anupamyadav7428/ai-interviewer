@@ -131,3 +131,8 @@ xxhash==4.1.0
 yarl==1.25.1
 zstandard==0.25.0
 grandalf==0.8
+
+# LangChain model integrations (shared BaseChatModel interface)
+langchain-openai>=1.1,<2
+langchain-google-genai>=4,<5
+langchain-groq>=1,<2

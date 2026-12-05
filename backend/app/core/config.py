@@ -7,18 +7,29 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     FRONTEND_URL: str = "http://localhost:5173"
 
-    # Gemini Live API (real-time interview audio/video)
+    # Gemini Live API (real-time interview audio)
     GEMINI_API_KEY: str = ""
     GEMINI_LIVE_MODEL: str = "gemini-3.8-live"
 
-    # Local LLM
-    OLLAMA_BASE_URL: str = "http://localhost:11434"
-    OLLAMA_MODEL: str = "qwen3.5:4b"
+    # Provider-agnostic LangChain chat model configuration.
+    # Switch provider/model here or through backend/.env without changing agent code.
+    LLM_PROVIDER: str = "ollama"
+    LLM_MODEL: str = "qwen3.5:4b"
     LLM_TEMPERATURE: float = 0.3
-    # Backward-compatible alias retained from main.
-    TEMPERATURE: float = 0.3
     LLM_REASONING: bool = False
     LLM_NUM_PREDICT: int = 4096
+
+    # Provider credentials and optional OpenAI-compatible endpoint.
+    OPENAI_API_KEY: str = ""
+    OPENAI_BASE_URL: str | None = None
+    GOOGLE_API_KEY: str = ""
+    GROQ_API_KEY: str = ""
+
+    # Ollama connection (used only when LLM_PROVIDER=ollama).
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+
+    # Backward-compatible setting retained for older code/configurations.
+    TEMPERATURE: float = 0.3
 
     # API limits
     MAX_RESUME_SIZE_MB: int = 10

@@ -233,8 +233,9 @@ async def generate_interview_questions(
     # Keep each response small so local models can complete valid structured JSON.
     total_started = perf_counter()
     logger.info(
-        "[QUESTION_GENERATION] START model=%s hr_count=%s tech_count=%s batch_size=%s",
-        settings.OLLAMA_MODEL,
+        "[QUESTION_GENERATION] START provider=%s model=%s hr_count=%s tech_count=%s batch_size=%s",
+        settings.LLM_PROVIDER,
+        settings.LLM_MODEL,
         settings.INTERVIEW_HR_QUESTION_COUNT,
         settings.INTERVIEW_TECH_QUESTION_COUNT,
         settings.INTERVIEW_TECH_BATCH_SIZE,

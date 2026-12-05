@@ -35,10 +35,10 @@ class Settings(BaseSettings):
     MAX_RESUME_TEXT_CHARS: int = 30000
     CHAT_MAX_CHARS: int = 12000
 
-    # Local voice interview: Kokoro TTS and Faster-Whisper STT.
+    # Local voice interview: Piper TTS and Faster-Whisper STT.
     VOICE_MAX_AUDIO_SIZE_MB: int = 15
-    TTS_LANG_CODE: str = "a"
-    TTS_DEFAULT_VOICE: str = "af_heart"
+    TTS_MODEL_PATH: str = "voices/en_US-lessac-medium.onnx"
+    TTS_DEFAULT_VOICE: str = "en_US-lessac-medium"
     STT_MODEL_SIZE: str = "base"
     STT_DEVICE: str = "cpu"
     STT_COMPUTE_TYPE: str = "int8"

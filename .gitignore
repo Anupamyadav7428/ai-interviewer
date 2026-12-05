@@ -113,3 +113,6 @@ playwright-report/
 *.tmp
 *.bak
 *.temp
+
+# Local Piper voice models (downloaded separately)
+backend/voices/

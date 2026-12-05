@@ -55,7 +55,11 @@ function App() {
   const cameraStreamRef = useRef(null);
   const recorderRef = useRef(null);
   const audioChunksRef = useRef([]);
+  const recognitionRef = useRef(null);
+  const recognitionTranscriptRef = useRef('');
+  const recognitionErrorRef = useRef('');
   const audioRef = useRef(null);
+  const speechUtteranceRef = useRef(null);
   const submittingRef = useRef(false);
   const sessionRef = useRef(null);
   const questionRef = useRef(null);
@@ -68,6 +72,12 @@ function App() {
   }, []);
 
   const stopLiveSession = useCallback(() => {
+    if (recognitionRef.current) {
+      recognitionRef.current.onend = null;
+      recognitionRef.current.onerror = null;
+      recognitionRef.current.abort();
+      recognitionRef.current = null;
+    }
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       recorderRef.current.stop();
     }
@@ -76,6 +86,8 @@ function App() {
     audioRef.current?.pause();
     if (audioRef.current?.src?.startsWith('blob:')) URL.revokeObjectURL(audioRef.current.src);
     audioRef.current = null;
+    window.speechSynthesis?.cancel();
+    speechUtteranceRef.current = null;
     cameraStreamRef.current?.getTracks().forEach(track => track.stop());
     cameraStreamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -85,9 +97,11 @@ function App() {
   }, []);
 
   useEffect(() => () => {
+    recognitionRef.current?.abort();
     recorderRef.current?.stream?.getTracks().forEach(track => track.stop());
     cameraStreamRef.current?.getTracks().forEach(track => track.stop());
     audioRef.current?.pause();
+    window.speechSynthesis?.cancel();
   }, []);
 
   const enableCamera = async () => {
@@ -119,94 +133,131 @@ function App() {
     finally { setBusy(false); }
   };
 
-  const speakQuestion = async text => {
-    if (!text) return;
-    setStageMessage('Speaking the next question with local Kokoro voice...');
-    const response = await fetch(`${API_BASE}/api/v1/voice/speak`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-    });
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      throw new Error(payload.detail || 'Local text-to-speech failed. Check the Kokoro voice service.');
-    }
-    const audioBlob = await response.blob();
-    const audioUrl = URL.createObjectURL(audioBlob);
-    audioRef.current?.pause();
-    if (audioRef.current?.src?.startsWith('blob:')) URL.revokeObjectURL(audioRef.current.src);
-    const player = new Audio(audioUrl);
-    audioRef.current = player;
-    player.muted = muted;
-    player.onended = () => URL.revokeObjectURL(audioUrl);
-    await player.play();
-    setStageMessage('Question ready. Record your answer when you are ready.');
-  };
-
-  const startRecording = async () => {
-    if (busy || recording || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-      if (!window.MediaRecorder) setError('Audio recording is not supported in this browser. Try the latest Chrome or Edge.');
+  const speakWithBrowser = text => new Promise((resolve, reject) => {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      reject(new Error('Browser speech synthesis is not available.'));
       return;
     }
-    setError('');
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-US';
+    utterance.volume = muted ? 0 : 1;
+    utterance.rate = 1;
+    const preferredVoice = window.speechSynthesis.getVoices()
+      .find(voice => voice.lang?.toLowerCase().startsWith('en-us'));
+    if (preferredVoice) utterance.voice = preferredVoice;
+    utterance.onend = () => {
+      speechUtteranceRef.current = null;
+      resolve();
+    };
+    utterance.onerror = event => {
+      speechUtteranceRef.current = null;
+      reject(new Error(event.error || 'Browser speech synthesis failed.'));
+    };
+    speechUtteranceRef.current = utterance;
+    window.speechSynthesis.speak(utterance);
+  });
+
+  // Use browser-native speech as the primary TTS engine. Piper's native
+  // eSpeak bridge can be blocked by Windows Smart App Control on some PCs.
+  const speakQuestion = async text => {
+    if (!text) return;
+    setStageMessage('Preparing the next question with your device voice...');
     try {
-      const audioStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      const preferredType = 'audio/webm;codecs=opus';
-      const recorder = window.MediaRecorder.isTypeSupported(preferredType)
-        ? new MediaRecorder(audioStream, { mimeType: preferredType })
-        : new MediaRecorder(audioStream);
-      audioChunksRef.current = [];
-      recorder.ondataavailable = event => {
-        if (event.data?.size) audioChunksRef.current.push(event.data);
-      };
-      recorder.onstop = async () => {
-        audioStream.getTracks().forEach(track => track.stop());
-        recorderRef.current = null;
-        setRecording(false);
-        setListening(false);
-        const mimeType = recorder.mimeType || 'audio/webm';
-        const extension = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
-        const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
-        audioChunksRef.current = [];
-        if (!audioBlob.size) {
-          setError('No audio was recorded. Please try again.');
-          return;
-        }
-        setBusy(true);
-        setStageMessage('Transcribing your answer with local Faster-Whisper...');
-        try {
-          const body = new FormData();
-          body.append('audio', audioBlob, `answer.${extension}`);
-          const result = await api('/api/v1/voice/transcribe', { method: 'POST', body, timeoutMs: 300000 });
-          setAnswer(result.transcript || '');
-          await submitAnswer(result.transcript || '');
-        } catch (err) {
-          setError(err.message);
-        } finally {
-          setBusy(false);
-        }
-      };
-      recorderRef.current = recorder;
-      recorder.start();
-      setRecording(true);
-      setListening(true);
-      setStageMessage('Recording your answer. Select Stop when you finish speaking.');
-    } catch (err) {
-      setError(err.name === 'NotAllowedError'
-        ? 'Microphone permission was blocked. Allow microphone access in your browser.'
-        : 'Could not start microphone recording. Check your microphone and try again.');
+      await speakWithBrowser(text);
+      setStageMessage('Question ready. Record your answer when you are ready.');
+    } catch (speechError) {
+      console.error('[TTS] Browser speech synthesis failed:', speechError);
+      throw new Error(`Device speech is unavailable: ${speechError.message}. Try the latest Chrome or Edge and check your system audio settings.`);
     }
   };
 
+  // Chromium's Web Speech API avoids the blocked CTranslate2 native extension.
+  // In Chrome/Edge this recognition service may process audio online.
+  const startRecording = async () => {
+    if (busy || recording) return;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setError('Speech recognition is not supported in this browser. Please use the latest Google Chrome or Microsoft Edge.');
+      return;
+    }
+
+    setError('');
+    recognitionTranscriptRef.current = '';
+    recognitionErrorRef.current = '';
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-US';
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = event => {
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        if (event.results[i].isFinal) {
+          recognitionTranscriptRef.current += ` ${event.results[i][0].transcript}`;
+        }
+      }
+    };
+
+    recognition.onerror = event => {
+      recognitionErrorRef.current = event.error || 'Speech recognition failed.';
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        recognitionErrorRef.current = 'Microphone or speech recognition permission was denied. Allow microphone access and try again.';
+      } else if (event.error === 'network') {
+        recognitionErrorRef.current = 'Browser speech recognition needs an internet connection. Check your connection and try again.';
+      } else if (event.error === 'no-speech') {
+        recognitionErrorRef.current = 'No speech was detected. Please try recording again.';
+      }
+    };
+
+    recognition.onend = async () => {
+      if (recognitionRef.current !== recognition) return;
+      recognitionRef.current = null;
+      setRecording(false);
+      setListening(false);
+      const transcript = recognitionTranscriptRef.current.trim();
+      if (recognitionErrorRef.current) {
+        setError(recognitionErrorRef.current);
+        setStageMessage('Speech recognition stopped');
+        return;
+      }
+      if (!transcript) {
+        setError('No speech was detected. Please try recording again.');
+        return;
+      }
+
+      setBusy(true);
+      setStageMessage('Submitting your recognized answer...');
+      setAnswer(transcript);
+      try {
+        await submitAnswer(transcript);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      setRecording(true);
+      setListening(true);
+      setStageMessage('Listening. Speak your answer, then select Stop to submit it.');
+    } catch (err) {
+      recognitionRef.current = null;
+      setRecording(false);
+      setListening(false);
+      setError(err.message || 'Could not start browser speech recognition.');
+    }
+  };
   const stopRecording = () => {
-    if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
+    if (recognitionRef.current) recognitionRef.current.stop();
   };
 
   const beginInterview = async () => {
     if (!profile) return;
-    setStageMessage('Preparing your first interview question with the local AI...');
+    setStageMessage('Preparing your first interview question with the local Ollama...');
     setBusy(true); setError('');
     try {
       const result = await api('/api/v1/interviews/start', {
@@ -238,7 +289,7 @@ function App() {
     if (!finalAnswer || !activeSession || submittingRef.current) return;
     submittingRef.current = true;
     setBusy(true); setListening(false); setError('');
-    console.info('[INTERVIEW] Submitting local transcript', {
+    console.info('[INTERVIEW] Submitting browser transcript', {
       question: questionRef.current?.id,
       characters: finalAnswer.length,
     });
@@ -294,7 +345,7 @@ function App() {
           <span>vox<span className="brand-accent">hire</span></span>
         </a>
         <div className="topbar-right">
-          <span className="secure-pill"><ShieldCheck size={14} /> Local AI session</span>
+          <span className="secure-pill"><ShieldCheck size={14} /> AI interview session</span>
           <span className="avatar-small">VH</span>
         </div>
       </header>
@@ -340,7 +391,7 @@ function App() {
           <div className="interview-plan">
             <div><span className="plan-number">03</span><span><b>HR questions</b><small>Background, journey & goals</small></span></div>
             <div><span className="plan-number">15</span><span><b>Technical questions</b><small>Adapted to your answers and projects</small></span></div>
-            <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Local voice interview</b><small>Ollama, Kokoro and Faster-Whisper</small></span></div>
+            <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Local voice interview</b><small>Ollama and browser speech recognition</small></span></div>
           </div>
         </div>
         <button className="primary-btn start-btn" onClick={beginInterview} disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Preparing your interview...</> : <>Enter interview room <ArrowRight size={17} /></>}</button>
@@ -371,14 +422,14 @@ function App() {
           <div className="right-column">
             <div className="glass-card interviewer-card">
               <div className="audio-orb-wrap"><div className="orb-ring ring-a" /><div className="orb-ring ring-b" /><div className="audio-orb"><AudioLines size={32} /></div><span className="orb-status"><span className="live-dot" /> {busy ? 'PROCESSING ANSWER' : listening ? 'MICROPHONE LIVE' : 'INTERVIEWER'}</span></div>
-              <h3>Your interviewer</h3><p className="muted">Local AI · Kokoro voice + Faster-Whisper</p>
+              <h3>Your interviewer</h3><p className="muted">Local Ollama · Browser voice input/output</p>
               <div className="sound-bars">{Array.from({ length: 25 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</div>
-              <div className="voice-actions"><button className="voice-action" onClick={() => { const next = !muted; setMuted(next); if (audioRef.current) audioRef.current.muted = next; }}><span>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</span>{muted ? 'Unmute voice' : 'Mute interviewer'}</button><span className="voice-separator" /><span className="voice-action static"><Mic size={16} /> Voice answers only</span></div>
+              <div className="voice-actions"><button className="voice-action" onClick={() => { const next = !muted; setMuted(next); if (audioRef.current) audioRef.current.muted = next; if (speechUtteranceRef.current) speechUtteranceRef.current.volume = next ? 0 : 1; }}><span>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</span>{muted ? 'Unmute voice' : 'Mute interviewer'}</button><span className="voice-separator" /><span className="voice-action static"><Mic size={16} /> Voice answers only</span></div>
             </div>
             <div className="glass-card question-card">
               <div className="question-top"><span className="section-label">CURRENT QUESTION</span><span className="question-category">{question?.category || 'INTERVIEW'}</span></div>
               <h3>{question?.question}</h3>
-              <p className="question-hint"><AudioLines size={14} /> {busy ? 'Please wait while I prepare the next question.' : listening ? 'Record your answer when you are ready, then stop to submit it.' : 'Your audio is processed locally when you submit a recording.'}</p>
+              <p className="question-hint"><AudioLines size={14} /> {busy ? 'Please wait while I prepare the next question.' : listening ? 'Record your answer when you are ready, then stop to submit it.' : 'Speech is recognized by your browser. Chrome/Edge may use an online recognition service.'}</p>
               <div className="voice-answer-status">
                 <span className={listening ? 'record-dot active' : 'voice-ready-dot'} />
                 <span>{busy ? 'Processing your answer…' : recording ? 'Recording your answer' : 'Ready to record'}</span>
@@ -391,7 +442,7 @@ function App() {
           </div>
         </div>
         {error && <p className="error-text room-error">{error}</p>}
-        <div className="room-footer"><span><ShieldCheck size={14} /> Local voice pipeline</span><span>Record your answer, then stop to transcribe and submit it. Camera preview is optional.</span></div>
+        <div className="room-footer"><span><ShieldCheck size={14} /> Browser voice input · Device voice output</span><span>Speak your answer, then stop to submit the recognized text. Camera preview is optional.</span></div>
       </section>}
 
       {phase === 'done' && <section className="ready-layout done-layout">

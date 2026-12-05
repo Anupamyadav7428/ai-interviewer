@@ -27,9 +27,10 @@ async def voice_health():
     return {
         "success": True,
         "tts": {
-            "provider": "kokoro",
+            "provider": "piper",
             "voice": settings.TTS_DEFAULT_VOICE,
-            "language_code": settings.TTS_LANG_CODE,
+            "model_path": str(tts_service.model_path),
+            "model_available": tts_service.model_available,
         },
         "stt": {
             "provider": "faster-whisper",
@@ -43,7 +44,7 @@ async def voice_health():
 
 @router.post("/speak")
 async def speak_text(request: SpeakRequest):
-    """Convert interviewer text into a WAV audio response using local Kokoro TTS."""
+    """Convert interviewer text into a WAV audio response using local Piper TTS."""
     try:
         audio_bytes = await run_in_threadpool(
             tts_service.generate_audio,
@@ -61,7 +62,7 @@ async def speak_text(request: SpeakRequest):
         logger.exception("[TTS] Speech generation failed")
         raise HTTPException(
             status_code=503,
-            detail="Text-to-speech is unavailable. Check Kokoro installation and voice assets.",
+            detail="Text-to-speech is unavailable. Check Piper installation and the configured voice model files.",
         )
 
 

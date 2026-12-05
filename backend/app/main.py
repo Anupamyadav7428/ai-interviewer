@@ -15,6 +15,7 @@ from app.agents.candidate_profile_analyzer import (
 from app.agents.interview_agent import get_interview_chain_graphs
 from app.agents.question_generator import generate_interview_questions
 from app.ai.llm import generate_response
+from app.api.v1.voice import router as voice_router
 from app.core.config import settings
 from app.services.gemini_live import create_ephemeral_live_token
 from app.services.resume_cache import cache_profile, get_cached_profile
@@ -41,6 +42,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(voice_router, prefix="/api/v1")
 
 
 class ChatRequest(BaseModel):
@@ -77,6 +80,13 @@ async def log_startup_diagnostics():
             settings.OLLAMA_BASE_URL,
         )
 
+    logger.info(
+        "[STARTUP] Local voice configured: TTS=Kokoro voice=%s; STT=Faster-Whisper model=%s device=%s",
+        settings.TTS_DEFAULT_VOICE,
+        settings.STT_MODEL_SIZE,
+        settings.STT_DEVICE,
+    )
+
     try:
         graphs = get_interview_chain_graphs()
         for graph_name, ascii_graph in graphs.items():
@@ -112,8 +122,6 @@ async def analyze_resume(file: UploadFile = File(...)):
     if not pdf_bytes:
         raise HTTPException(status_code=400, detail="The uploaded file is empty.")
 
-    # Hash the original PDF bytes so an exact re-upload can be recognized
-    # before PDF extraction or any LLM call is performed.
     file_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
     cached_data = get_cached_profile(file_sha256)
     if cached_data is not None:
@@ -158,6 +166,7 @@ async def analyze_resume(file: UploadFile = File(...)):
             status_code=503,
             detail="Resume analysis failed. Check that the configured LLM provider and model are available.",
         )
+
 
 @app.post("/api/v1/live/token")
 async def create_live_token():

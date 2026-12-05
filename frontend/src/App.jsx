@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { connectGeminiLive } from './lib/geminiLive';
 import {
   ArrowRight, AudioLines, BadgeCheck, BrainCircuit, Camera, CameraOff,
   Check, ChevronRight, CircleHelp, Clock3, FileText, Headphones,
@@ -48,41 +47,47 @@ function App() {
   const [error, setError] = useState('');
   const [cameraOn, setCameraOn] = useState(false);
   const [listening, setListening] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [muted, setMuted] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [stageMessage, setStageMessage] = useState('Ready to prepare your interview');
   const videoRef = useRef(null);
-  const streamRef = useRef(null);
+  const cameraStreamRef = useRef(null);
+  const recorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const audioRef = useRef(null);
   const submittingRef = useRef(false);
-  const liveSessionRef = useRef(null);
   const sessionRef = useRef(null);
   const questionRef = useRef(null);
 
   const stopCamera = useCallback(() => {
-    const stream = streamRef.current;
-    if (stream) {
-      stream.getVideoTracks().forEach(track => {
-        track.stop();
-        stream.removeTrack(track);
-      });
-    }
+    cameraStreamRef.current?.getTracks().forEach(track => track.stop());
+    cameraStreamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     setCameraOn(false);
   }, []);
 
   const stopLiveSession = useCallback(() => {
-    liveSessionRef.current?.close();
-    liveSessionRef.current = null;
-    streamRef.current?.getTracks().forEach(track => track.stop());
-    streamRef.current = null;
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+    recorderRef.current?.stream?.getTracks().forEach(track => track.stop());
+    recorderRef.current = null;
+    audioRef.current?.pause();
+    if (audioRef.current?.src?.startsWith('blob:')) URL.revokeObjectURL(audioRef.current.src);
+    audioRef.current = null;
+    cameraStreamRef.current?.getTracks().forEach(track => track.stop());
+    cameraStreamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     setCameraOn(false);
     setListening(false);
+    setRecording(false);
   }, []);
 
   useEffect(() => () => {
-    liveSessionRef.current?.close();
-    streamRef.current?.getTracks().forEach(track => track.stop());
+    recorderRef.current?.stream?.getTracks().forEach(track => track.stop());
+    cameraStreamRef.current?.getTracks().forEach(track => track.stop());
+    audioRef.current?.pause();
   }, []);
 
   const enableCamera = async () => {
@@ -92,12 +97,8 @@ function App() {
         video: { width: 640, height: 480 },
         audio: false,
       });
-      if (streamRef.current) {
-        cameraStream.getVideoTracks().forEach(track => streamRef.current.addTrack(track));
-      } else {
-        streamRef.current = cameraStream;
-      }
-      if (videoRef.current) videoRef.current.srcObject = streamRef.current;
+      cameraStreamRef.current = cameraStream;
+      if (videoRef.current) videoRef.current.srcObject = cameraStream;
       setCameraOn(true);
     } catch {
       setCameraError('Camera access was blocked. Allow camera permission in your browser settings.');
@@ -118,9 +119,94 @@ function App() {
     finally { setBusy(false); }
   };
 
+  const speakQuestion = async text => {
+    if (!text) return;
+    setStageMessage('Speaking the next question with local Kokoro voice...');
+    const response = await fetch(`${API_BASE}/api/v1/voice/speak`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.detail || 'Local text-to-speech failed. Check the Kokoro voice service.');
+    }
+    const audioBlob = await response.blob();
+    const audioUrl = URL.createObjectURL(audioBlob);
+    audioRef.current?.pause();
+    if (audioRef.current?.src?.startsWith('blob:')) URL.revokeObjectURL(audioRef.current.src);
+    const player = new Audio(audioUrl);
+    audioRef.current = player;
+    player.muted = muted;
+    player.onended = () => URL.revokeObjectURL(audioUrl);
+    await player.play();
+    setStageMessage('Question ready. Record your answer when you are ready.');
+  };
+
+  const startRecording = async () => {
+    if (busy || recording || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      if (!window.MediaRecorder) setError('Audio recording is not supported in this browser. Try the latest Chrome or Edge.');
+      return;
+    }
+    setError('');
+    try {
+      const audioStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      const preferredType = 'audio/webm;codecs=opus';
+      const recorder = window.MediaRecorder.isTypeSupported(preferredType)
+        ? new MediaRecorder(audioStream, { mimeType: preferredType })
+        : new MediaRecorder(audioStream);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = event => {
+        if (event.data?.size) audioChunksRef.current.push(event.data);
+      };
+      recorder.onstop = async () => {
+        audioStream.getTracks().forEach(track => track.stop());
+        recorderRef.current = null;
+        setRecording(false);
+        setListening(false);
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const extension = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+        const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
+        audioChunksRef.current = [];
+        if (!audioBlob.size) {
+          setError('No audio was recorded. Please try again.');
+          return;
+        }
+        setBusy(true);
+        setStageMessage('Transcribing your answer with local Faster-Whisper...');
+        try {
+          const body = new FormData();
+          body.append('audio', audioBlob, `answer.${extension}`);
+          const result = await api('/api/v1/voice/transcribe', { method: 'POST', body, timeoutMs: 300000 });
+          setAnswer(result.transcript || '');
+          await submitAnswer(result.transcript || '');
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setBusy(false);
+        }
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setListening(true);
+      setStageMessage('Recording your answer. Select Stop when you finish speaking.');
+    } catch (err) {
+      setError(err.name === 'NotAllowedError'
+        ? 'Microphone permission was blocked. Allow microphone access in your browser.'
+        : 'Could not start microphone recording. Check your microphone and try again.');
+    }
+  };
+
+  const stopRecording = () => {
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
+  };
+
   const beginInterview = async () => {
     if (!profile) return;
-    setStageMessage('Preparing your first interview question...');
+    setStageMessage('Preparing your first interview question with the local AI...');
     setBusy(true); setError('');
     try {
       const result = await api('/api/v1/interviews/start', {
@@ -136,54 +222,8 @@ function App() {
       setEvaluation(null);
       setAnswer('');
       setPhase('interview');
-      setStageMessage('Creating secure Gemini Live credentials...');
-
-      setStageMessage('Requesting camera and microphone access...');
-      let media;
-      try {
-        media = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          video: { width: 640, height: 480, frameRate: 24 },
-        });
-      } catch (mediaError) {
-        console.warn('[GEMINI_LIVE] Camera + microphone permission failed; trying microphone only', mediaError);
-        setCameraError('Camera access is unavailable. The interview will continue with audio only.');
-        media = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          video: false,
-        });
-      }
-      // Keep the stream in the ref before the token request so the outer
-      // error handler can stop the microphone/camera if token provisioning fails.
-      streamRef.current = media;
-      const tokenData = await api('/api/v1/live/token', { method: 'POST' });
-      setCameraOn(media.getVideoTracks().some(track => track.readyState === 'live'));
-      await new Promise(resolve => requestAnimationFrame(resolve));
-      if (videoRef.current) videoRef.current.srcObject = media;
-
-      const live = await connectGeminiLive({
-        token: tokenData.token,
-        model: tokenData.model,
-        mediaStream: media,
-        videoElement: videoRef.current,
-        onStatus: message => setStageMessage(message),
-        onTranscript: transcript => setAnswer(transcript),
-        onTurnComplete: transcript => {
-          setListening(false);
-          if (transcript && transcript.trim()) submitAnswer(transcript);
-        },
-        onError: message => {
-          console.error('[GEMINI_LIVE]', message);
-          setError(message);
-          setListening(false);
-        },
-      });
-      liveSessionRef.current = live;
-      live.muteOutput(muted);
-      setListening(true);
-      setStageMessage('Live interview connected');
-      live.sendText('ASK_QUESTION: Ask the candidate this exact question once, with natural professional delivery: ' + result.current_question.question);
-      console.info('[GEMINI_LIVE] Connected model=', tokenData.model, 'session=', result.session_id);
+      await speakQuestion(result.current_question?.question);
+      setListening(false);
     } catch (err) {
       console.error('[INTERVIEW] Start failed:', err);
       stopLiveSession();
@@ -198,7 +238,7 @@ function App() {
     if (!finalAnswer || !activeSession || submittingRef.current) return;
     submittingRef.current = true;
     setBusy(true); setListening(false); setError('');
-    console.info('[INTERVIEW] Submitting Gemini transcript', {
+    console.info('[INTERVIEW] Submitting local transcript', {
       question: questionRef.current?.id,
       characters: finalAnswer.length,
     });
@@ -221,14 +261,10 @@ function App() {
       } else {
         questionRef.current = result.current_question;
         setQuestion(result.current_question);
-        liveSessionRef.current?.sendText(
-          'ASK_QUESTION: Ask the candidate this exact next interview question once, with natural professional delivery. Do not add any other question: ' +
-          result.current_question.question
-        );
-        setListening(true);
+        await speakQuestion(result.current_question?.question);
       }
     } catch (err) {
-      console.error('[INTERVIEW] Transcript submission failed:', err);
+      console.error('[INTERVIEW] Answer submission failed:', err);
       setError(err.message);
     } finally {
       submittingRef.current = false;
@@ -258,7 +294,7 @@ function App() {
           <span>vox<span className="brand-accent">hire</span></span>
         </a>
         <div className="topbar-right">
-          <span className="secure-pill"><ShieldCheck size={14} /> Live session</span>
+          <span className="secure-pill"><ShieldCheck size={14} /> Local AI session</span>
           <span className="avatar-small">VH</span>
         </div>
       </header>
@@ -304,7 +340,7 @@ function App() {
           <div className="interview-plan">
             <div><span className="plan-number">03</span><span><b>HR questions</b><small>Background, journey & goals</small></span></div>
             <div><span className="plan-number">15</span><span><b>Technical questions</b><small>Adapted to your answers and projects</small></span></div>
-            <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Real-time video interview</b><small>Live voice and camera streaming</small></span></div>
+            <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Local voice interview</b><small>Ollama, Kokoro and Faster-Whisper</small></span></div>
           </div>
         </div>
         <button className="primary-btn start-btn" onClick={beginInterview} disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Preparing your interview...</> : <>Enter interview room <ArrowRight size={17} /></>}</button>
@@ -329,30 +365,33 @@ function App() {
             {cameraError && <p className="error-text">{cameraError}</p>}
             <div className="media-controls">
               <button className={cameraOn ? 'control-btn active' : 'control-btn'} onClick={cameraOn ? stopCamera : enableCamera} aria-label="Toggle camera">{cameraOn ? <Camera size={17} /> : <CameraOff size={17} />}</button>
-              <span className="control-caption">Camera frames are shared with Gemini Live during the interview.</span>
+              <span className="control-caption">Camera preview is optional and stays in your browser.</span>
             </div>
           </div>
           <div className="right-column">
             <div className="glass-card interviewer-card">
               <div className="audio-orb-wrap"><div className="orb-ring ring-a" /><div className="orb-ring ring-b" /><div className="audio-orb"><AudioLines size={32} /></div><span className="orb-status"><span className="live-dot" /> {busy ? 'PROCESSING ANSWER' : listening ? 'MICROPHONE LIVE' : 'INTERVIEWER'}</span></div>
-              <h3>Your interviewer</h3><p className="muted">Live audio + video · Gemini Live</p>
+              <h3>Your interviewer</h3><p className="muted">Local AI · Kokoro voice + Faster-Whisper</p>
               <div className="sound-bars">{Array.from({ length: 25 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</div>
-              <div className="voice-actions"><button className="voice-action" onClick={() => { const next = !muted; setMuted(next); liveSessionRef.current?.muteOutput(next); }}><span>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</span>{muted ? 'Unmute voice' : 'Mute interviewer'}</button><span className="voice-separator" /><span className="voice-action static"><Mic size={16} /> Voice answers only</span></div>
+              <div className="voice-actions"><button className="voice-action" onClick={() => { const next = !muted; setMuted(next); if (audioRef.current) audioRef.current.muted = next; }}><span>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</span>{muted ? 'Unmute voice' : 'Mute interviewer'}</button><span className="voice-separator" /><span className="voice-action static"><Mic size={16} /> Voice answers only</span></div>
             </div>
             <div className="glass-card question-card">
               <div className="question-top"><span className="section-label">CURRENT QUESTION</span><span className="question-category">{question?.category || 'INTERVIEW'}</span></div>
               <h3>{question?.question}</h3>
-              <p className="question-hint"><AudioLines size={14} /> {busy ? 'Please wait while I prepare the next question.' : listening ? 'Microphone is live. Answer naturally when the interviewer finishes.' : 'Your microphone and camera stream continuously to the live interviewer.'}</p>
+              <p className="question-hint"><AudioLines size={14} /> {busy ? 'Please wait while I prepare the next question.' : listening ? 'Record your answer when you are ready, then stop to submit it.' : 'Your audio is processed locally when you submit a recording.'}</p>
               <div className="voice-answer-status">
                 <span className={listening ? 'record-dot active' : 'voice-ready-dot'} />
-                <span>{busy ? 'Preparing your next question…' : listening ? 'Listening to your answer' : 'Microphone live'}</span>
+                <span>{busy ? 'Processing your answer…' : recording ? 'Recording your answer' : 'Ready to record'}</span>
               </div>
+              <button className="outline-btn" onClick={recording ? stopRecording : startRecording} disabled={busy || (phase !== 'interview')}>
+                {recording ? <><MicOff size={15} /> Stop recording & submit</> : <><Mic size={15} /> Record answer</>}
+              </button>
               {error && <p className="error-text">{error}</p>}
             </div>
           </div>
         </div>
         {error && <p className="error-text room-error">{error}</p>}
-        <div className="room-footer"><span><ShieldCheck size={14} /> Live audio/video connection</span><span>Speak naturally. Your spoken answer is transcribed and submitted automatically.</span></div>
+        <div className="room-footer"><span><ShieldCheck size={14} /> Local voice pipeline</span><span>Record your answer, then stop to transcribe and submit it. Camera preview is optional.</span></div>
       </section>}
 
       {phase === 'done' && <section className="ready-layout done-layout">

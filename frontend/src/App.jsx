@@ -130,8 +130,12 @@ function App() {
     }
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-US';
     utterance.volume = muted ? 0 : 1;
     utterance.rate = 1;
+    const preferredVoice = window.speechSynthesis.getVoices()
+      .find(voice => voice.lang?.toLowerCase().startsWith('en-us'));
+    if (preferredVoice) utterance.voice = preferredVoice;
     utterance.onend = () => {
       speechUtteranceRef.current = null;
       resolve();
@@ -144,37 +148,17 @@ function App() {
     window.speechSynthesis.speak(utterance);
   });
 
+  // Use browser-native speech as the primary TTS engine. Piper's native
+  // eSpeak bridge can be blocked by Windows Smart App Control on some PCs.
   const speakQuestion = async text => {
     if (!text) return;
-    setStageMessage('Preparing the next question with local Piper voice...');
+    setStageMessage('Preparing the next question with your device voice...');
     try {
-      const response = await fetch(`${API_BASE}/api/v1/voice/speak`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
-      });
-      if (!response.ok) {
-        const payload = await response.json().catch(() => ({}));
-        throw new Error(payload.detail || 'Piper text-to-speech is unavailable.');
-      }
-      const audioBlob = await response.blob();
-      const audioUrl = URL.createObjectURL(audioBlob);
-      audioRef.current?.pause();
-      if (audioRef.current?.src?.startsWith('blob:')) URL.revokeObjectURL(audioRef.current.src);
-      const player = new Audio(audioUrl);
-      audioRef.current = player;
-      player.muted = muted;
-      player.onended = () => URL.revokeObjectURL(audioUrl);
-      await player.play();
+      await speakWithBrowser(text);
       setStageMessage('Question ready. Record your answer when you are ready.');
-    } catch (piperError) {
-      console.warn('[TTS] Piper unavailable; falling back to browser speech synthesis:', piperError);
-      try {
-        await speakWithBrowser(text);
-        setStageMessage('Question ready. Using your device voice because Piper is unavailable.');
-      } catch (browserError) {
-        throw new Error(`Piper TTS failed and browser speech is unavailable: ${browserError.message}`);
-      }
+    } catch (speechError) {
+      console.error('[TTS] Browser speech synthesis failed:', speechError);
+      throw new Error(`Device speech is unavailable: ${speechError.message}. Try the latest Chrome or Edge and check your system audio settings.`);
     }
   };
 
@@ -375,7 +359,7 @@ function App() {
           <div className="interview-plan">
             <div><span className="plan-number">03</span><span><b>HR questions</b><small>Background, journey & goals</small></span></div>
             <div><span className="plan-number">15</span><span><b>Technical questions</b><small>Adapted to your answers and projects</small></span></div>
-            <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Local voice interview</b><small>Ollama, Piper and Faster-Whisper</small></span></div>
+            <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Local voice interview</b><small>Ollama, device voice and Faster-Whisper</small></span></div>
           </div>
         </div>
         <button className="primary-btn start-btn" onClick={beginInterview} disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Preparing your interview...</> : <>Enter interview room <ArrowRight size={17} /></>}</button>
@@ -406,7 +390,7 @@ function App() {
           <div className="right-column">
             <div className="glass-card interviewer-card">
               <div className="audio-orb-wrap"><div className="orb-ring ring-a" /><div className="orb-ring ring-b" /><div className="audio-orb"><AudioLines size={32} /></div><span className="orb-status"><span className="live-dot" /> {busy ? 'PROCESSING ANSWER' : listening ? 'MICROPHONE LIVE' : 'INTERVIEWER'}</span></div>
-              <h3>Your interviewer</h3><p className="muted">Local AI · Piper voice + Faster-Whisper</p>
+              <h3>Your interviewer</h3><p className="muted">Local AI · Device voice + Faster-Whisper</p>
               <div className="sound-bars">{Array.from({ length: 25 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</div>
               <div className="voice-actions"><button className="voice-action" onClick={() => { const next = !muted; setMuted(next); if (audioRef.current) audioRef.current.muted = next; if (speechUtteranceRef.current) speechUtteranceRef.current.volume = next ? 0 : 1; }}><span>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</span>{muted ? 'Unmute voice' : 'Mute interviewer'}</button><span className="voice-separator" /><span className="voice-action static"><Mic size={16} /> Voice answers only</span></div>
             </div>

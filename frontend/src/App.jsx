@@ -97,6 +97,7 @@ function App() {
   }, []);
 
   useEffect(() => () => {
+    recognitionRef.current?.abort();
     recorderRef.current?.stream?.getTracks().forEach(track => track.stop());
     cameraStreamRef.current?.getTracks().forEach(track => track.stop());
     audioRef.current?.pause();
@@ -256,7 +257,7 @@ function App() {
 
   const beginInterview = async () => {
     if (!profile) return;
-    setStageMessage('Preparing your first interview question with the local AI...');
+    setStageMessage('Preparing your first interview question with the local Ollama...');
     setBusy(true); setError('');
     try {
       const result = await api('/api/v1/interviews/start', {
@@ -288,7 +289,7 @@ function App() {
     if (!finalAnswer || !activeSession || submittingRef.current) return;
     submittingRef.current = true;
     setBusy(true); setListening(false); setError('');
-    console.info('[INTERVIEW] Submitting local transcript', {
+    console.info('[INTERVIEW] Submitting browser transcript', {
       question: questionRef.current?.id,
       characters: finalAnswer.length,
     });
@@ -390,7 +391,7 @@ function App() {
           <div className="interview-plan">
             <div><span className="plan-number">03</span><span><b>HR questions</b><small>Background, journey & goals</small></span></div>
             <div><span className="plan-number">15</span><span><b>Technical questions</b><small>Adapted to your answers and projects</small></span></div>
-            <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Local voice interview</b><small>Ollama, device voice and Faster-Whisper</small></span></div>
+            <div><span className="plan-number"><Clock3 size={21} /></span><span><b>Local voice interview</b><small>Ollama and browser speech recognition</small></span></div>
           </div>
         </div>
         <button className="primary-btn start-btn" onClick={beginInterview} disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Preparing your interview...</> : <>Enter interview room <ArrowRight size={17} /></>}</button>

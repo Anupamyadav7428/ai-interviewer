@@ -63,10 +63,20 @@ class SubmitAnswerRequest(BaseModel):
 async def log_startup_diagnostics():
     logger.info("[STARTUP] API started")
     logger.info(
-        "[STARTUP] Ollama base_url=%s model=%s reasoning=%s num_predict=%s",
-        settings.OLLAMA_BASE_URL, settings.OLLAMA_MODEL,
-        settings.LLM_REASONING, settings.LLM_NUM_PREDICT,
+        "[STARTUP] LLM provider=%s model=%s temperature=%s reasoning=%s num_predict=%s",
+        settings.LLM_PROVIDER,
+        settings.LLM_MODEL,
+        settings.LLM_TEMPERATURE,
+        settings.LLM_REASONING,
+        settings.LLM_NUM_PREDICT,
     )
+
+    if settings.LLM_PROVIDER.lower() == "ollama":
+        logger.info(
+            "[STARTUP] Ollama base_url=%s",
+            settings.OLLAMA_BASE_URL,
+        )
+
     try:
         graphs = get_interview_chain_graphs()
         for graph_name, ascii_graph in graphs.items():
@@ -146,7 +156,7 @@ async def analyze_resume(file: UploadFile = File(...)):
         logger.exception("Candidate profile analysis failed")
         raise HTTPException(
             status_code=503,
-            detail="Resume analysis failed. Check that Ollama is running and the configured model is available.",
+            detail="Resume analysis failed. Check that the configured LLM provider and model are available.",
         )
 
 @app.post("/api/v1/live/token")
@@ -177,7 +187,7 @@ async def generate_interview(request: GenerateInterviewRequest):
         logger.exception("Interview question generation failed")
         raise HTTPException(
             status_code=503,
-            detail="Interview question generation failed. Check that Ollama is running and the configured model is available.",
+            detail="Interview question generation failed. Check that the configured LLM provider and model are available.",
         )
 
 
@@ -197,7 +207,7 @@ async def start_interview(request: StartInterviewRequest):
         logger.exception("[API] POST /interviews/start failed after %.2fs", perf_counter() - started)
         raise HTTPException(
             status_code=503,
-            detail="Could not start the interview. Check that Ollama is running and try again.",
+            detail="Could not start the interview. Check that the configured LLM provider and model are available.",
         )
 
 
@@ -221,7 +231,7 @@ async def submit_interview_answer(session_id: str, request: SubmitAnswerRequest)
         logger.exception("Could not process interview answer")
         raise HTTPException(
             status_code=503,
-            detail="Could not record or finalize this interview answer. Check that Ollama is running and retry.",
+            detail="Could not record or finalize this interview answer. Check that the configured LLM provider and model are available.",
         )
 
 
@@ -243,5 +253,5 @@ async def chat(request: ChatRequest):
         logger.exception("Local AI service request failed")
         raise HTTPException(
             status_code=503,
-            detail="The local AI service is unavailable. Check that Ollama is running and the configured model is installed.",
+            detail="The AI service is unavailable. Check that the configured LLM provider and model are available.",
         )
